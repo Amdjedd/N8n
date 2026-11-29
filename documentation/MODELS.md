@@ -1,0 +1,79 @@
+# Modèles IA : étude matérielle, sélection et coûts
+
+## 1. Contexte matériel
+
+HP, **64 Go de RAM**, processeur **Intel**, GPU non précisé. Hypothèse prudente :
+inférence **CPU** (Ollama n'accélère pas officiellement les iGPU Intel ; une carte
+NVIDIA dédiée changerait fortement les débits — `install.ps1` inventorie le GPU).
+
+Règles d'occupation mémoire (quantification Q4_K_M, valeurs indicatives) :
+RAM ≈ taille du fichier modèle + contexte (≈ 0,5–2 Go pour 8 k tokens). Garder
+≥ 12 Go pour Windows, Docker Desktop (WSL2) et PostgreSQL/n8n.
+
+## 2. Candidats (tailles approximatives des fichiers Ollama — à vérifier avec `ollama show`)
+
+| Modèle | Taille ≈ | Usage | Débit CPU indicatif* |
+|---|---|---|---|
+| `qwen3:8b` | 5,2 Go | rapide, généraliste, JSON fiable | moyen |
+| `llama3.1:8b` | 4,9 Go | secours généraliste | moyen |
+| `gemma3:12b` | 8,1 Go | analyse | lent-moyen |
+| `qwen3:14b` | 9,3 Go | analyse, meilleur raisonnement | lent |
+| `qwen2.5-coder:14b` | 9,0 Go | code, scripts | lent |
+| `qwen3:30b-a3b` | 19 Go | **MoE (~3 G paramètres actifs)** : qualité d'un ~30 B, vitesse proche d'un petit modèle | moyen |
+| `qwen3:32b` | 20 Go | dense, qualité élevée | très lent sur CPU |
+| `llama3.3:70b` | 43 Go | tient en RAM mais inutilisable en interactif sur CPU | ❌ |
+| `nomic-embed-text` | 0,27 Go | embeddings mémoire (768 dim.) | rapide |
+
+\* Les débits dépendent du CPU exact (cœurs, AVX2/AVX-512), de la mémoire et du
+contexte : mesurer sur le HP (`ollama run <modèle> --verbose` affiche les tokens/s).
+
+## 3. Recommandation (à valider par le propriétaire — aucun téléchargement automatique)
+
+| Palier | Modèles | Disque | Couverture |
+|---|---|---|---|
+| Minimal | `qwen3:8b`, `nomic-embed-text` | ~5,5 Go | tous les profils locaux fonctionnent |
+| Conseillé | + `qwen3:30b-a3b` | ~25 Go | analyses de meilleure qualité à coût CPU raisonnable |
+| Développement | + `qwen2.5-coder:14b` | ~34 Go | profil `local-code` dédié |
+
+```powershell
+ollama pull qwen3:8b
+ollama pull nomic-embed-text
+# puis, si validé :
+ollama pull qwen3:30b-a3b
+```
+
+Variables Ollama utiles (utilisateur Windows, puis redémarrer Ollama) :
+`OLLAMA_KEEP_ALIVE=10m` (déjà demandé par requête), `OLLAMA_MAX_LOADED_MODELS=2`,
+`OLLAMA_NUM_PARALLEL=1` (CPU) — chaque modèle chargé occupe sa taille en RAM.
+
+## 4. Routage (config/models.yaml)
+
+| Profil | Utilisé par | Chaîne (premier disponible) |
+|---|---|---|
+| `local-fast` | tâches simples | qwen3:8b → llama3.1:8b → qwen2.5:7b → gemma3:4b |
+| `local-code` | `dev-expert` | qwen2.5-coder:14b → qwen3:14b → qwen2.5-coder:7b → qwen3:8b |
+| `analysis` | `cyber-expert`, `network-expert` | qwen3:30b-a3b → qwen3:14b → gemma3:12b → qwen3:8b → llama3.1:8b → Claude |
+| `reasoning` | escalade (complexité élevée) | Claude Opus 5.5 (effort medium) → qwen3:30b-a3b → … |
+| `manager` | planification, synthèse | Claude Opus 5.5 (effort high) → qwen3:30b-a3b → … |
+
+- Sans clé Anthropic : tout fonctionne en local (les candidats Claude sont ignorés).
+- Mission `--local` : candidats cloud exclus quelle que soit la complexité.
+- Un modèle non installé est **ignoré**, jamais téléchargé.
+- Échecs répétés d'un fournisseur ⇒ exclusion temporaire (circuit breaker 120 s).
+
+## 5. Coûts Claude (tarifs API publics, cache 2026-11 — vérifier sur anthropic.com/pricing)
+
+| Modèle | Entrée $/M tokens | Sortie $/M tokens |
+|---|---|---|
+| `claude-opus-5-5` (défaut) | 4,00 | 20,00 |
+| `claude-sonnet-5-5` | 2,00 | 10,00 |
+| `claude-haiku-5-5` | 0,10 | 0,50 |
+
+Estimation indicative d'une mission où seul le Manager utilise Claude Opus 5.5
+(plan ≈ 2 k/1 k tokens, synthèse ≈ 6 k/2 k) : (8 000 × 4 + 3 000 × 20) / 10⁶ ≈ **0,09 $**.
+La réflexion adaptative est facturée comme des tokens de sortie : le coût réel est
+mesuré et enregistré (`/budget`, table `usage`).
+
+Garde-fous : `max_cost_usd` par mission (0,50 $), `AIORG_DAILY_BUDGET_USD` (2,00 $),
+estimation avant chaque appel cloud, repli local automatique si le budget est atteint.
+Le choix d'un modèle Claude moins cher relève du propriétaire (`config/local/models.yaml`).

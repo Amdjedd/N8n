@@ -1,0 +1,57 @@
+# Décisions techniques (ADR)
+
+Format : contexte → décision → justification → conséquences. Statut entre crochets.
+
+## ADR-001 — Orchestrateur dédié + n8n pour les automatisations [acceptée]
+**Contexte.** Agents conversant entre eux, débats bornés, budgets, permissions et approbations sont le cœur du projet.
+**Décision.** Un orchestrateur Python dédié (`aiorg`) gère agents et conversations ; n8n gère déclencheurs, intégrations et exécution des actions approuvées.
+**Justification.** n8n excelle en intégration (300+ nœuds, cron, webhooks) mais ses nœuds « AI Agent » ne fournissent pas nativement : contestations inter-agents typées, arrêt à convergence, budgets par mission (tokens/coût/durée), permissions par agent, audit chaîné. Encoder cela dans des workflows JSON serait fragile et peu testable.
+**Conséquences.** Deux composants à exploiter, mais frontière nette : n8n ne décide ni n'approuve ; l'orchestrateur n'exécute jamais de commande système.
+
+## ADR-002 — Pas de framework multi-agents en v1 (LangGraph / CrewAI / AutoGen) [acceptée, à réévaluer]
+**Comparaison.**
+
+| Critère | LangGraph | CrewAI | AutoGen | Noyau maison |
+|---|---|---|---|---|
+| Graphe d'états, reprise | ✅ checkpoints, interruptions humaines | partiel | partiel | missions persistées, pas de reprise mi-parcours |
+| Contrôle fin budgets/permissions | à construire | abstractions opaques | à construire | natif (chaque appel passe par le routeur) |
+| Dépendances | langchain-core + écosystème | lourd | en transition (AutoGen v0.4 ; Microsoft a annoncé fin 2025 la convergence vers Microsoft Agent Framework — à vérifier) | SDK Anthropic, httpx2, SQLAlchemy, FastAPI |
+| Ollama + Claude | via intégrations | via LiteLLM | via clients | clients directs |
+| Testabilité hors-ligne | moyenne | faible | moyenne | fournisseur simulé déterministe |
+
+**Décision.** Noyau maison (~5 500 lignes) centré sur le protocole et les garde-fous.
+**Justification.** Exigences dominantes = sécurité, traçabilité, maîtrise des coûts ; un framework ajoute des couches à auditer sans couvrir ces besoins. CrewAI active par défaut une télémétrie anonyme (désactivable — à vérifier selon version) : indésirable ici.
+**Réévaluation.** LangGraph est le candidat si des missions longues nécessitent une reprise après redémarrage (durable execution) ; l'interface `ConsultationEngine` permet de le substituer localement.
+
+## ADR-003 — PostgreSQL + pgvector plutôt que Qdrant [acceptée]
+Volume visé (mono-utilisateur) : ≪ 1 M vecteurs. pgvector 0.8.7 (index HNSW, distance cosinus) couvre le besoin dans la même base transactionnelle que les messages et l'audit : un service, une sauvegarde, des jointures possibles. Qdrant reste une option si la recherche devient un goulot (filtrage avancé, quantification, millions de vecteurs).
+
+## ADR-004 — Pas de Redis en v1 [acceptée]
+Un seul processus orchestrateur ; files et pub/sub internes (threads, `EventBus`) suffisent ; l'état durable est dans PostgreSQL. Redis deviendra utile avec plusieurs workers ou une file de tâches distribuée.
+
+## ADR-005 — Ollama natif sous Windows, non conteneurisé [acceptée]
+Ollama est déjà installé et accède directement au matériel (CPU/GPU) ; le conteneuriser sous Docker Desktop ajouterait la couche WSL2 et compliquerait l'accès GPU. Les conteneurs l'atteignent via `host.docker.internal:11434`. Aucun modèle n'est téléchargé automatiquement.
+
+## ADR-006 — Routage par profils avec chaînes de secours [acceptée]
+Chaque agent déclare un profil ; chaque profil liste des candidats ordonnés. Disponibilité réelle vérifiée (`/api/tags`), coût estimé avant appel cloud, plafond journalier (`AIORG_DAILY_BUDGET_USD`), circuit breaker (2 échecs ⇒ 120 s d'exclusion), escalade par complexité estimée sans appel IA. Missions `local_only` pour les données sensibles (logs SOC, IP internes).
+
+## ADR-007 — Claude via SDK officiel, `claude-opus-5-5` par défaut [acceptée]
+SDK `anthropic` (≥ 2.14), pensée adaptative (paramètre `thinking` omis), `output_config.effort` (`medium` pour l'analyse, `high` pour le Manager), sorties structurées JSON Schema, repli serveur sur refus. Le choix d'un modèle moins cher (ex. `claude-sonnet-5-5`, `claude-haiku-5-5`) appartient au propriétaire : modifier `config/local/models.yaml`.
+
+## ADR-008 — Mode APPROVAL et permissions non auto-élevables [acceptée]
+Les agents proposent, la passerelle classe, le propriétaire décide. Toute création d'agent reçoit le jeu sûr ; seules des API d'acteur `owner` modifient les permissions ; aucun outil MCP ne permet d'approuver. Tests offensifs : périmètre lab explicite, refus non approuvable hors périmètre.
+
+## ADR-009 — Telegram en long polling par défaut [acceptée]
+Long polling = connexions HTTPS sortantes uniquement vers `api.telegram.org`, aucun port entrant ni certificat à gérer sur un poste domestique. Webhook HTTPS disponible (Cloudflare Tunnel + secret d'en-tête) si besoin de latence minimale. Liste blanche d'identifiants, conversations privées uniquement.
+
+## ADR-010 — Exécution des actions déléguée à n8n, signée HMAC [acceptée]
+L'orchestrateur n'exécute aucune commande. Une action approuvée est transmise (HMAC-SHA256, horodatage ±300 s) au workflow n8n qui la route vers un nœud configuré (SSH lab, API OPNsense/Wazuh) avec des identifiants stockés chiffrés par n8n. Défaut : `dryrun`. Le compte rendu revient signé.
+
+## ADR-011 — Structure du dépôt adaptée [acceptée]
+Le code Python est regroupé dans un paquet unique `orchestrator/aiorg/` (sous-modules `manager`, `communication`, `routing`, `approval`, `memory`, `registry`, `integrations/telegram|mcp`) plutôt que dispersé en dossiers racine `memory/`, `integrations/` : un seul paquet installable et testable, imports cohérents. Les dossiers racine portent les données déclaratives (`agents/`, `config/`, `workflows/`, `infrastructure/`). Les schémas mémoire sont dans `orchestrator/aiorg/db.py` (source unique).
+
+## ADR-012 — Dépôt GitHub `Amdjedd/N8n` (et non `ai-agent-infrastructure`) [acceptée, provisoire]
+La session cloud n'a accès qu'au dépôt `Amdjedd/N8n` (création d'un nouveau dépôt hors périmètre autorisé). Le projet y est publié sur la branche `claude/ai-agent-infrastructure-f4k8j8`. Migration possible : créer `ai-agent-infrastructure` sur GitHub puis `git push <nouveau-remote> claude/ai-agent-infrastructure-f4k8j8:main` (voir NEXT_STEPS.md) ; adapter `-RepoUrl`/`-Branch` d'install.ps1.
+
+## ADR-013 — Sync + threads plutôt qu'asyncio [acceptée]
+Charge mono-utilisateur ; code synchrone plus simple à auditer et tester. Parallélisme borné (2 appels simultanés : Ollama sur CPU sérialise de toute façon). SQLite (tests) : accès sérialisés par verrou ; PostgreSQL : concurrence native, verrou consultatif pour la chaîne d'audit.
