@@ -81,6 +81,6 @@ def test_extract_json_variants():
 
 
 def test_redaction_patterns():
-    s = redact({"note": "token 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawQx here",
-                "nested": [{"password": "hunter2"}]})
-    assert "AAHdq" not in s["note"] and s["nested"][0]["password"] == "[REDACTED]"
+    fake = "1" * 9 + ":" + "AA" + "x" * 33  # jeton fictif construit à l'exécution
+    s = redact({"note": f"token {fake} here", "nested": [{"password": "hunter2"}]})
+    assert fake not in s["note"] and s["nested"][0]["password"] == "[REDACTED]"
