@@ -87,3 +87,8 @@ def test_agent_yaml_files_valid():
 def test_powershell_scripts_crlf_attribute():
     attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
     assert "*.ps1  text eol=crlf" in attrs
+
+
+def test_powershell_scripts_have_utf8_bom():
+    for f in list((ROOT / "scripts").rglob("*.ps1")) + list((ROOT / "scripts").rglob("*.psm1")):
+        assert f.read_bytes().startswith(b"\xef\xbb\xbf"), f"{f.name} : BOM UTF-8 requis (PowerShell 5.1)"

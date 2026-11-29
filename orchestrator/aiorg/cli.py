@@ -11,6 +11,7 @@
   approvals list|approve|reject
   killswitch on|off
   audit-verify           vérifier l'intégrité du journal d'audit
+  mcp                    serveur MCP stdio (outils en lecture + lancement de missions)
 """
 from __future__ import annotations
 
@@ -233,7 +234,10 @@ def cmd_selftest(args: argparse.Namespace) -> int:
     ok = all(v.get("ok", True) for sect in report.values() for v in sect.values() if isinstance(v, dict))
     report["resultat"] = "SUCCES" if ok else "ECHEC"
     if args.json:
+        # Marqueurs : extraction fiable même si des journaux s'intercalent (stderr fusionné)
+        print("<<<AIORG_JSON")
         print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+        print("AIORG_JSON>>>")
     else:
         for sect, items in report.items():
             if not isinstance(items, dict):
@@ -324,6 +328,12 @@ def cmd_audit_verify(args: argparse.Namespace) -> int:
     return 0 if ok else 2
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from .integrations.mcp.server import main as mcp_main
+
+    return mcp_main()
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="aiorg", description="Orchestrateur multi-agents IA")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -349,11 +359,14 @@ def main(argv: list[str] | None = None) -> int:
     k = sub.add_parser("killswitch")
     k.add_argument("state", choices=["on", "off"])
     sub.add_parser("audit-verify")
+    sub.add_parser("mcp", help="serveur MCP (stdio) relayant l'API locale")
     args = p.parse_args(argv)
-    _setup_logging(os.environ.get("AIORG_LOG_LEVEL", "WARNING" if args.cmd in ("demo", "selftest") else "INFO"))
+    _setup_logging(os.environ.get("AIORG_LOG_LEVEL", "WARNING" if args.cmd in ("demo", "selftest", "mcp") else "INFO"))
+    if args.cmd == "mcp":  # stdout réservé au protocole JSON-RPC
+        logging.getLogger().handlers[0].stream = sys.stderr
     handlers = {"serve": cmd_serve, "doctor": cmd_doctor, "selftest": cmd_selftest, "demo": cmd_demo,
                 "mission": cmd_mission, "agents": cmd_agents, "approvals": cmd_approvals,
-                "killswitch": cmd_killswitch, "audit-verify": cmd_audit_verify}
+                "killswitch": cmd_killswitch, "audit-verify": cmd_audit_verify, "mcp": cmd_mcp}
     return handlers[args.cmd](args)
 
 
