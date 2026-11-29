@@ -10,7 +10,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 SECRET_PATTERNS = [
     re.compile(r"sk-ant-(api|admin)\d{2}-[A-Za-z0-9_\-]{20,}"),
-    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{33}\b"),            # jeton bot Telegram
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{33,}"),             # jeton bot Telegram
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36}\b"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----"),
