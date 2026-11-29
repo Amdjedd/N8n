@@ -1,0 +1,142 @@
+{
+  "id": "aiorgDailyBrief01",
+  "name": "aiorg — Briefing quotidien",
+  "nodes": [
+    {
+      "id": "56eaccfc-da59-5316-a8b6-c20b9aa5fcdf",
+      "name": "Chaque matin",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "17 8 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "efc5d354-4974-5c5d-93bc-15ca8ea485ba",
+      "name": "Lire le statut",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AIORG_ORCHESTRATOR_URL }}/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIORG_API_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "442ca8ca-5e93-5042-ac56-a5632de3c2a6",
+      "name": "Mettre en forme",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Mise en forme du statut (aucun appel IA : coût nul)\nconst s = $input.first().json;\nconst h = s.health || {};\nconst lines = [`Briefing quotidien — ${new Date().toLocaleDateString('fr-FR')}`,\n  `État : ${h.status} · arrêt d'urgence : ${h.killswitch ? 'ACTIF' : 'inactif'}`,\n  `Dépenses du jour : ${h.spent_today_usd} / ${h.daily_budget_usd} USD`,\n  `Approbations en attente : ${s.pending_approvals}`, 'Missions récentes :'];\nfor (const m of (s.missions || []).slice(0, 5)) lines.push(`• ${m.id} [${m.status}] ${String(m.title).slice(0, 60)}`);\nreturn [{ json: { text: lines.join('\\n'), source: 'briefing' } }];"
+      }
+    },
+    {
+      "id": "22e20b42-0d77-5de5-b0ef-8ac4bba3e511",
+      "name": "Notifier le propriétaire",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AIORG_ORCHESTRATOR_URL }}/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIORG_API_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Chaque matin": {
+      "main": [
+        [
+          {
+            "node": "Lire le statut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire le statut": {
+      "main": [
+        [
+          {
+            "node": "Mettre en forme",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mettre en forme": {
+      "main": [
+        [
+          {
+            "node": "Notifier le propriétaire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [],
+  "versionId": "48cf0a1d-7d61-54ac-9e63-d0ef883e999d"
+}

@@ -1,0 +1,162 @@
+# =====================================================================
+# AI Agent Infrastructure — pile Docker
+# ---------------------------------------------------------------------
+# Lancement (depuis la racine du dépôt) :
+#   docker compose --env-file .env -f infrastructure/docker/docker-compose.yml up -d --build
+# (les scripts PowerShell scripts\start.ps1 / stop.ps1 le font pour vous)
+#
+# Ollama n'est PAS conteneurisé : il tourne nativement sous Windows (déjà
+# installé, accès direct au matériel). Les conteneurs le joignent via
+# host.docker.internal:11434.
+#
+# Tous les ports sont publiés sur 127.0.0.1 uniquement : rien n'est
+# exposé au réseau local. Accès distant = Telegram (sortant) ou tunnel.
+# =====================================================================
+name: aiorg
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER manquant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      AIORG_DB_NAME: ${AIORG_DB_NAME:-aiorg}
+      AIORG_DB_USER: ${AIORG_DB_USER:-aiorg}
+      AIORG_DB_PASSWORD: ${AIORG_DB_PASSWORD:?AIORG_DB_PASSWORD manquant}
+      N8N_DB_NAME: ${N8N_DB_NAME:-n8n}
+      N8N_DB_USER: ${N8N_DB_USER:-n8n}
+      N8N_DB_PASSWORD: ${N8N_DB_PASSWORD:?N8N_DB_PASSWORD manquant}
+      TZ: ${TZ:-Europe/Paris}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [aiorg]
+    logging: *logging
+
+  orchestrator:
+    build:
+      context: ../../orchestrator
+    image: aiorg/orchestrator:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AIORG_DATABASE_URL: postgresql+psycopg://${AIORG_DB_USER:-aiorg}:${AIORG_DB_PASSWORD}@postgres:5432/${AIORG_DB_NAME:-aiorg}
+      AIORG_API_TOKEN: ${AIORG_API_TOKEN:?AIORG_API_TOKEN manquant}
+      AIORG_LLM_MODE: ${AIORG_LLM_MODE:-auto}
+      AIORG_EXECUTOR: ${AIORG_EXECUTOR:-dryrun}
+      AIORG_LOG_LEVEL: ${AIORG_LOG_LEVEL:-INFO}
+      AIORG_DAILY_BUDGET_USD: ${AIORG_DAILY_BUDGET_USD:-2.00}
+      AIORG_N8N_EXECUTOR_URL: ${AIORG_N8N_EXECUTOR_URL:-http://n8n:5678/webhook/aiorg-approved-action}
+      AIORG_N8N_HMAC_SECRET: ${AIORG_N8N_HMAC_SECRET:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
+      TELEGRAM_MODE: ${TELEGRAM_MODE:-polling}
+      TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TZ: ${TZ:-Europe/Paris}
+    volumes:
+      - aiorg_data:/app/data
+      - ../../config:/app/config:ro
+      - ../../agents:/app/agents:ro
+    ports:
+      - "127.0.0.1:8800:8800"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks: [aiorg]
+    logging: *logging
+
+  n8n:
+    image: n8nio/n8n:${N8N_VERSION:-2.49.8}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: ${N8N_DB_NAME:-n8n}
+      DB_POSTGRESDB_USER: ${N8N_DB_USER:-n8n}
+      DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY manquant}
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: ${N8N_PORT:-5678}
+      N8N_LISTEN_ADDRESS: 0.0.0.0
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: ${TZ:-Europe/Paris}
+      TZ: ${TZ:-Europe/Paris}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"           # accès http://localhost uniquement
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      # Les workflows aiorg lisent ces variables ($env) et utilisent crypto (HMAC)
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      AIORG_ORCHESTRATOR_URL: http://orchestrator:8800
+      AIORG_API_TOKEN: ${AIORG_API_TOKEN}
+      AIORG_N8N_HMAC_SECRET: ${AIORG_N8N_HMAC_SECRET:-}
+      AIORG_WAZUH_WEBHOOK_TOKEN: ${AIORG_WAZUH_WEBHOOK_TOKEN:-}
+      AIORG_WAZUH_MIN_LEVEL: ${AIORG_WAZUH_MIN_LEVEL:-10}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ../../workflows:/workflows:ro
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5678/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [aiorg]
+    logging: *logging
+
+  # Optionnel : HTTPS public pour le mode webhook Telegram (profil "tunnel")
+  #   docker compose ... --profile tunnel up -d
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on: [orchestrator]
+    networks: [aiorg]
+    logging: *logging
+
+networks:
+  aiorg:
+    name: aiorg
+
+volumes:
+  pgdata:
+  n8n_data:
+  aiorg_data:

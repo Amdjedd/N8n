@@ -153,15 +153,25 @@ class ApprovalService:
                 except Exception as exc:  # noqa: BLE001
                     log.exception("exécution échouée")
                     result = {"executed": False, "reason": f"erreur exécuteur: {exc}"}
+        # Un compte rendu asynchrone (callback n8n) a pu arriver pendant l'envoi : on le conserve.
+        current = (self.get(item["id"]) or {}).get("result") or {}
+        if isinstance(current, dict) and "callback" in current:
+            result = {**result, "callback": current["callback"]}
         with self.db.begin() as conn:
             conn.execute(approvals.update().where(approvals.c.id == item["id"]).values(result=result))
-        self.audit.record("system", "action.executed" if result.get("executed") else "action.not_executed",
-                          {"approval_id": item["id"], "result": result})
+        event = ("action.executed" if result.get("executed") else
+                 "action.dispatched" if result.get("dispatched") else "action.not_executed")
+        self.audit.record("system", event, {"approval_id": item["id"], "result": result})
         return result
 
     def record_result(self, approval_id: int, result: dict[str, Any]) -> None:
         """Callback de l'exécuteur n8n (résultat asynchrone)."""
+        item = self.get(approval_id)
+        if not item or item["status"] != "approved":
+            raise ApprovalError(f"demande #{approval_id} non approuvée : compte rendu refusé")
+        merged = dict(item.get("result") or {})
+        merged["callback"] = result
         with self.db.begin() as conn:
-            conn.execute(approvals.update().where(approvals.c.id == approval_id).values(result=result))
+            conn.execute(approvals.update().where(approvals.c.id == approval_id).values(result=merged))
         self.audit.record("n8n", "action.result", {"approval_id": approval_id, "result": result})
         self.events.publish("action.result", {"approval_id": approval_id, "result": result})

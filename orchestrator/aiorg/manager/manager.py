@@ -36,7 +36,7 @@ from ..routing.providers.base import LLMRequest
 from ..routing.router import ModelRouter, NoModelAvailable
 from ..utils.jsonparse import extract_json
 from ..utils.text import truncate
-from .consultation import ConsultationEngine, MissionContext
+from .consultation import UNAVAILABLE, ConsultationEngine, MissionContext
 from .report import render_report
 
 log = logging.getLogger("aiorg.manager")
@@ -305,6 +305,10 @@ class Manager:
                           f"Plan : mode={plan.mode}, spécialistes={[s.agent_id for s in plan.subtasks]}",
                           payload=plan.model_dump(), budget=budget)
             responses = self.consultation.consult(m, plan.subtasks)
+            if responses and all(r.position == UNAVAILABLE for r in responses.values()):
+                raise NoModelAvailable("specialists", ["aucun spécialiste n'a obtenu de réponse d'un modèle "
+                                                       "(Ollama injoignable ou sans modèle, Claude non configuré) "
+                                                       "— vérifier /health"])
             responses = self.consultation.resolve_questions(
                 m, responses, self.limits.max_questions_per_agent, self.limits.max_consult_depth)
             confs = [r.confidence for r in responses.values() if r.confidence > 0]

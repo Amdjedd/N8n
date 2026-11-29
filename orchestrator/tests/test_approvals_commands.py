@@ -74,7 +74,7 @@ def test_n8n_executor_signs_payload():
     res = ex.execute({"id": 7, "mission_id": "M1", "agent_id": "a", "action_type": "exec.command",
                       "action": {"command": "ls"}, "risk": "high"})
     b = captured["body"]
-    assert res["executed"] and b["signature"] == sign_payload("s3cret-value", b["payload"], b["ts"])
+    assert res["dispatched"] and not res["executed"] and b["signature"] == sign_payload("s3cret-value", b["payload"], b["ts"])
     assert json.loads(b["payload"])["approval_id"] == 7
     with pytest.raises(ValueError):
         N8nWebhookExecutor("http://x", "CHANGE_ME")

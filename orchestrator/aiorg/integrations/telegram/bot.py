@@ -49,6 +49,7 @@ class TelegramBot:
             events.subscribe("mission.completed", self._on_mission_completed)
             events.subscribe("mission.failed", self._on_mission_failed)
             events.subscribe("action.result", self._on_action_result)
+            events.subscribe("owner.notify", self._on_owner_notify)
 
     # -- autorisation -------------------------------------------------------------
     def authorized(self, user_id: int | None, chat: dict[str, Any] | None) -> bool:
@@ -125,6 +126,9 @@ class TelegramBot:
 
     def _on_action_result(self, topic: str, p: dict[str, Any]) -> None:
         self.notify(f"⚙ Résultat de l'action #{p['approval_id']} : {truncate(str(p.get('result')), 800)}")
+
+    def _on_owner_notify(self, topic: str, p: dict[str, Any]) -> None:
+        self.notify(f"📣 [{p.get('source', 'n8n')}] {p.get('text', '')}")
 
     # -- boucle de polling ---------------------------------------------------------------------
     def setup(self) -> None:
