@@ -159,3 +159,13 @@ def test_prompt_does_not_carry_full_history(owner):
     last = [req for p, req in c.router.providers["mock"].calls if p == "respond"][-1]
     assert len(last.messages) == 1
     assert len(last.messages[0]["content"]) < 9000
+
+
+def test_no_model_available_marks_mission_failed(owner):
+    from tests.test_router_providers import FakeProvider
+
+    c = make_container(providers={"ollama": FakeProvider("ollama", models=set())})
+    mid = c.manager.create_mission("analyse firewall", owner, agent_ids=["network-expert"])
+    res = c.manager.run_mission(mid)
+    assert res["status"] == "failed"
+    assert "aucun" in c.manager.get_mission(mid)["error"].lower()

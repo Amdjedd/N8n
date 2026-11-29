@@ -63,9 +63,11 @@ class N8nWebhookExecutor:
         body = {"payload": payload, "ts": ts, "signature": sign_payload(self.secret, payload, ts)}
         r = self.client.post(self.url, json=body)
         if r.status_code >= 400:
-            return {"executed": False, "reason": f"n8n HTTP {r.status_code}", "body": r.text[:300]}
+            return {"executed": False, "dispatched": False, "reason": f"n8n HTTP {r.status_code}",
+                    "body": r.text[:300]}
         try:
             data = r.json()
         except ValueError:
             data = {"raw": r.text[:300]}
-        return {"executed": True, "dispatched_to": "n8n", "response": data}
+        # Transmis à n8n : l'exécution effective est rapportée par le callback signé.
+        return {"executed": False, "dispatched": True, "dispatched_to": "n8n", "response": data}

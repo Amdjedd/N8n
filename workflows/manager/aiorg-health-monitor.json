@@ -1,0 +1,163 @@
+{
+  "id": "aiorgHealthMon001",
+  "name": "aiorg — Surveillance des services",
+  "nodes": [
+    {
+      "id": "005b837b-23c1-568f-a00a-a1e5377a76b2",
+      "name": "Toutes les 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "039640ea-c17d-5533-a5c8-356b4090f212",
+      "name": "Sonder Ollama",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:11434/api/tags",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "03ee4efe-8c9b-57e5-b9a0-ee3f5068978a",
+      "name": "Sonder l'orchestrateur",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AIORG_ORCHESTRATOR_URL }}/health",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1960cab3-718c-5b7b-889f-7cefd0829195",
+      "name": "Détecter une anomalie",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Alerte uniquement en cas d'anomalie (pas de bruit)\nconst out = [];\nconst o = $('Sonder Ollama').first().json;\nif (o.error || !Array.isArray(o.models)) out.push('Ollama injoignable depuis Docker (host.docker.internal:11434)');\nelse if (o.models.length === 0) out.push('Ollama ne liste aucun modèle installé');\nconst h = $('Sonder l\\'orchestrateur').first().json;\nif (h.status !== 'ok') out.push(`Orchestrateur dégradé : ${JSON.stringify(h).slice(0, 300)}`);\nif (h.killswitch) out.push('Arrêt d\\'urgence toujours actif');\nreturn out.length ? [{ json: { text: out.join('\\n'), source: 'surveillance' } }] : [];"
+      }
+    },
+    {
+      "id": "55a49c52-6538-58ce-8e6f-2ecdf4b39b5e",
+      "name": "Alerter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AIORG_ORCHESTRATOR_URL }}/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.AIORG_API_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Toutes les 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Sonder Ollama",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sonder Ollama": {
+      "main": [
+        [
+          {
+            "node": "Sonder l'orchestrateur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sonder l'orchestrateur": {
+      "main": [
+        [
+          {
+            "node": "Détecter une anomalie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Détecter une anomalie": {
+      "main": [
+        [
+          {
+            "node": "Alerter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [],
+  "versionId": "3a4b8584-961a-5254-921d-e742f8108c70"
+}

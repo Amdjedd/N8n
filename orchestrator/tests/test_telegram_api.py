@@ -127,9 +127,17 @@ def test_api_action_result_hmac(api):
     old = client.post("/actions/1/result", json={"payload": payload, "ts": ts - 1000,
                                                   "signature": sign_payload("hmac-secret-test", payload, ts - 1000)})
     assert old.status_code == 401
-    ok = client.post("/actions/1/result", json={"payload": payload, "ts": ts,
-                                                 "signature": sign_payload("hmac-secret-test", payload, ts)})
-    assert ok.status_code == 200
+    good = {"payload": payload, "ts": ts, "signature": sign_payload("hmac-secret-test", payload, ts)}
+    assert client.post("/actions/1/result", json=good).status_code == 409  # demande inexistante
+    from aiorg.models import ActionProposal, Actor
+    perms = c.registry.get("cyber-expert").permissions + ["network.external"]
+    _, aid = c.approvals.submit(ActionProposal(type="external.access", target="api.x.com"), "cyber-expert", perms)
+    c.approvals.approve(aid, Actor.owner())
+    payload = json.dumps({"approval_id": aid, "result": {"ok": True}})
+    good = {"payload": payload, "ts": ts, "signature": sign_payload("hmac-secret-test", payload, ts)}
+    assert client.post(f"/actions/{aid}/result", json=good).status_code == 200
+    stored = c.approvals.get(aid)["result"]
+    assert stored["callback"] == {"ok": True} and stored["dry_run"]
 
 
 def test_telegram_webhook_secret(api):

@@ -92,6 +92,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def cmd_doctor(args: argparse.Namespace) -> int:
     s = Settings.from_env()
     checks: list[tuple[str, bool, str]] = []
+    optional: set[str] = {"Fournisseur claude", "Clé Anthropic présente", "Telegram configuré"}
     checks.append(("AIORG_API_TOKEN défini", not s.is_placeholder(s.api_token), "requis pour l'API REST"))
     try:
         c = _container(s)
@@ -120,8 +121,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     width = max(len(c[0]) for c in checks)
     failed = 0
     for name, ok, detail in checks:
-        print(f"[{'OK' if ok else '!!'}] {name.ljust(width)}  {detail}")
-        failed += 0 if ok else 1
+        mark = "OK" if ok else ("--" if name in optional else "!!")
+        print(f"[{mark}] {name.ljust(width)}  {detail}")
+        failed += 0 if ok or name in optional else 1
+    print("\nLégende : OK conforme · -- optionnel non configuré · !! à corriger")
     return 0 if failed == 0 else 1
 
 
@@ -139,6 +142,10 @@ def run_pipeline_selftest() -> dict[str, Any]:
     c.commands.background = False
     owner = Actor.owner("selftest")
     results: dict[str, Any] = {}
+    # Base isolée en mémoire : on accorde offensive.lab pour exercer la file d'approbation
+    cyber = c.registry.get("cyber-expert")
+    if cyber:
+        c.registry.set_permissions("cyber-expert", cyber.permissions + ["offensive.lab"], owner)
     reply = c.commands.handle("Fais débattre trois spécialistes sur l'exposition SSH du serveur de lab", owner)
     mid = reply.mission_id
     m = c.manager.get_mission(mid) if mid else None

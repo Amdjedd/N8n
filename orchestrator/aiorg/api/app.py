@@ -49,6 +49,11 @@ class KillIn(BaseModel):
     active: bool
 
 
+class NotifyIn(BaseModel):
+    text: str = Field(min_length=1, max_length=3500)
+    source: str = Field(default="n8n", max_length=40)
+
+
 class ActionResultIn(BaseModel):
     payload: str
     ts: int
@@ -198,7 +203,7 @@ def create_app(c: Container) -> FastAPI:
         data = json.loads(body.payload)
         if int(data.get("approval_id", -1)) != approval_id:
             raise HTTPException(400, "identifiant incohérent")
-        c.approvals.record_result(approval_id, data.get("result", data))
+        guard(c.approvals.record_result, approval_id, data.get("result", data))
         return {"status": "recorded"}
 
     # -- arrêt d'urgence / coûts / audit ---------------------------------------------------------
@@ -206,6 +211,13 @@ def create_app(c: Container) -> FastAPI:
     def killswitch(body: KillIn, actor: Actor = Depends(auth)) -> dict[str, Any]:
         r = c.commands.handle("/killswitch" if body.active else "/resume", actor)
         return {"active": body.active, "message": r.text}
+
+    @app.post("/notify")
+    def notify(body: NotifyIn, actor: Actor = Depends(auth)) -> dict[str, bool]:
+        """Notification au propriétaire (Telegram) — utilisé par les workflows n8n."""
+        c.audit.record(actor.label, "owner.notify", {"source": body.source, "chars": len(body.text)})
+        c.events.publish("owner.notify", {"text": body.text, "source": body.source})
+        return {"queued": True}
 
     @app.get("/usage")
     def usage_summary(actor: Actor = Depends(auth)) -> dict[str, float]:

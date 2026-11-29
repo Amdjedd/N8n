@@ -22,6 +22,7 @@ from ..routing.providers.base import LLMResult
 from ..routing.router import ModelRouter, NoModelAvailable
 
 log = logging.getLogger("aiorg.consultation")
+UNAVAILABLE = "(indisponible : aucun modèle n'a répondu)"
 
 
 @dataclass
@@ -123,8 +124,7 @@ class ConsultationEngine:
                 out[r[0]] = r[1]
         for a in assignments:
             if a.agent_id not in out:
-                out[a.agent_id] = AgentResponse(position="(indisponible : aucun modèle n'a répondu)",
-                                                confidence=0.0)
+                out[a.agent_id] = AgentResponse(position=UNAVAILABLE, confidence=0.0)
         return out
 
     def ask(self, m: MissionContext, agent_id: str, task: str, round_no: int = 0) -> AgentResponse:

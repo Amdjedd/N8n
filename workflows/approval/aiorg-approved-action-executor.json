@@ -1,0 +1,167 @@
+{
+  "id": "aiorgApprovedExec1",
+  "name": "aiorg — Exécuteur d'actions approuvées",
+  "nodes": [
+    {
+      "id": "9cab03cf-cac3-5e67-968e-f75cfc314c52",
+      "name": "Webhook action approuvée",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aiorg-approved-action",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "77a845f3-b590-5ae5-8e44-11712a39d777"
+    },
+    {
+      "id": "99138a9a-e1b6-573e-aff6-706183d30dab",
+      "name": "Vérifier signature HMAC",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Vérifie la signature HMAC-SHA256 posée par l'orchestrateur (AIORG_N8N_HMAC_SECRET)\n// et la fraîcheur de l'horodatage (anti-rejeu : 300 s).\nconst crypto = require('crypto');\nconst body = $input.first().json.body || {};\nconst secret = $env.AIORG_N8N_HMAC_SECRET;\nif (!secret) throw new Error('AIORG_N8N_HMAC_SECRET absent');\nconst ts = Number(body.ts);\nif (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) throw new Error('horodatage invalide');\nconst expected = crypto.createHmac('sha256', secret).update(`${ts}.${body.payload}`).digest('hex');\nconst a = Buffer.from(expected);\nconst b = Buffer.from(String(body.signature || ''));\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('signature invalide');\nconst action = JSON.parse(body.payload);\nreturn [{ json: action }];"
+      }
+    },
+    {
+      "id": "e0827b2c-759b-5128-8a2b-cf97f8a8ab52",
+      "name": "Aiguiller et exécuter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Aiguillage par type d'action. Par défaut AUCUNE exécution réelle :\n// remplacez la branche voulue par un nœud SSH (VM de lab), HTTP Request\n// (API OPNsense / Wazuh) etc., configuré avec des identifiants n8n.\nconst a = $input.first().json;\nconst handlers = {\n  'exec.command':   'à brancher : nœud SSH vers la VM de laboratoire ciblée',\n  'offensive.test': 'à brancher : nœud SSH vers Kali (lab uniquement)',\n  'external.access':'à brancher : nœud HTTP Request vers l\\'API externe',\n  'deploy.production': 'à brancher : pipeline de déploiement',\n};\nconst note = handlers[a.action_type] || 'type non géré par ce workflow';\nreturn [{ json: { ...a, result: { executed: false, handler: a.action_type, note,\n  received_at: new Date().toISOString() } } }];"
+      }
+    },
+    {
+      "id": "8f710bff-63f8-523f-9507-0f517a3a26a2",
+      "name": "Signer le compte rendu",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Signe le compte rendu renvoyé à l'orchestrateur (POST /actions/{id}/result)\nconst crypto = require('crypto');\nconst a = $input.first().json;\nconst payload = JSON.stringify({ approval_id: a.approval_id, result: a.result });\nconst ts = Math.floor(Date.now() / 1000);\nconst signature = crypto.createHmac('sha256', $env.AIORG_N8N_HMAC_SECRET).update(`${ts}.${payload}`).digest('hex');\nreturn [{ json: { approval_id: a.approval_id, callback: { payload, ts, signature } } }];"
+      }
+    },
+    {
+      "id": "0da63a8d-6933-5df5-bcb7-d46edfcfbbde",
+      "name": "Renvoyer le résultat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AIORG_ORCHESTRATOR_URL }}/actions/{{ $json.approval_id }}/result",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.callback) }}",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "e3f7ed2c-9af5-53e5-9721-e7316f825400",
+      "name": "Répondre",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ accepted: true, approval_id: $('Signer le compte rendu').item.json.approval_id }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook action approuvée": {
+      "main": [
+        [
+          {
+            "node": "Vérifier signature HMAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vérifier signature HMAC": {
+      "main": [
+        [
+          {
+            "node": "Aiguiller et exécuter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aiguiller et exécuter": {
+      "main": [
+        [
+          {
+            "node": "Signer le compte rendu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signer le compte rendu": {
+      "main": [
+        [
+          {
+            "node": "Renvoyer le résultat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Renvoyer le résultat": {
+      "main": [
+        [
+          {
+            "node": "Répondre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [],
+  "versionId": "a414a75f-43e5-539d-8734-7fd0297784f6"
+}

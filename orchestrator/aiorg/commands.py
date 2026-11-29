@@ -407,8 +407,10 @@ class CommandService:
             return Reply(err)
         res = self.approvals.approve(aid, actor, code)
         r = res.get("result") or {}
-        return Reply(f"✅ Approbation #{aid} accordée.\nExécution : "
-                     f"{'effectuée' if r.get('executed') else 'non exécutée'} — {r.get('reason', r.get('dispatched_to', ''))}")
+        state = ("effectuée" if r.get("executed") else
+                 f"transmise à {r.get('dispatched_to')} (compte rendu à suivre)" if r.get("dispatched") else
+                 "non exécutée")
+        return Reply(f"✅ Approbation #{aid} accordée.\nExécution : {state} — {r.get('reason', '')}".rstrip(" —"))
 
     def cmd_reject(self, arg: str, actor: Actor) -> Reply:
         arg = re.sub(r"^(?i:rejette[rz]?|refuse[rz]?)\s*", "", arg)

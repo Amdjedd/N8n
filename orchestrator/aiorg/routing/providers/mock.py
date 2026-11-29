@@ -142,7 +142,9 @@ class MockProvider:
 
     def _create_agent(self, req: LLMRequest) -> dict:
         desc = req.meta.get("description", "spécialiste")
-        slug = re.sub(r"[^a-z0-9]+", "-", desc.lower()).strip("-")[:40] or "specialist"
+        from ...utils.text import slugify
+
+        slug = slugify(desc, 40)
         return {
             "id": f"{slug}-expert" if not slug.endswith("expert") else slug,
             "name": f"Expert {desc[:60]}",
