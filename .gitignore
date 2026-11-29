@@ -1,0 +1,75 @@
+# =====================================================================
+# .gitignore strict — AI Agent Infrastructure
+# Principe : tout secret, toute donnée locale et tout état runtime
+# reste sur la machine. Seuls le code, la config par défaut et la doc
+# sont versionnés.
+# =====================================================================
+
+# --- Secrets & configuration personnelle -----------------------------
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.csr
+*.kdbx
+id_rsa*
+id_ed25519*
+secrets/
+**/secrets/
+credentials*.json
+*.secret
+*.token
+config/local/
+config/*.local.yaml
+infrastructure/n8n/credentials/
+
+# --- Données runtime (mémoire, base, sauvegardes, logs) ---------------
+data/
+backups/
+logs/
+reports/
+*.log
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+*.bak
+infrastructure/database/pgdata/
+infrastructure/n8n/data/
+
+# --- Python ------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Node / n8n exports temporaires -----------------------------------
+node_modules/
+.n8n/
+
+# --- OS / éditeurs ------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*~
+
+# --- Claude Code : réglages locaux --------------------------------------
+.claude/settings.local.json
