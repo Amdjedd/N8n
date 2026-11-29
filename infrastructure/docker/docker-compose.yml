@@ -127,7 +127,9 @@ services:
       - n8n_data:/home/node/.n8n
       - ../../workflows:/workflows:ro
     ports:
-      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+      # N8N_BIND : 127.0.0.1 par défaut ; IP de l'adaptateur host-only du lab
+      # (ex. 192.168.56.1) pour recevoir les alertes Wazuh sans exposer au LAN.
+      - "${N8N_BIND:-127.0.0.1}:${N8N_PORT:-5678}:5678"
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:5678/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
       interval: 30s
