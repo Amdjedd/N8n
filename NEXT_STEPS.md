@@ -2,6 +2,10 @@
 
 ## Immédiat (à la reconnexion du HP)
 
+0. Relier le HP à la session Claude : créer `C:\AI-Infrastructure`, puis Claude Desktop → Paramètres →
+   Claude Code → Remote Control → ajouter ce dossier ; ou lancer Claude Code directement sur le HP.
+   Note : l'historique GitHub a été réécrit (ADR-015) — un ancien clone doit être réaligné (CLAUDE.md §3).
+
 1. Dire à Claude Code sur le HP : « MON HP EST CONNECTÉ. RÉCUPÈRE LE PROJET GITHUB ET INSTALLE MON INFRASTRUCTURE. »
    (procédure dans `CLAUDE.md`).
 2. Renseigner soi-même dans `C:\AI-Infrastructure\.env` : `TELEGRAM_BOT_TOKEN`,
@@ -22,7 +26,9 @@
 - Configurer l'intégration Wazuh → `http://<hp>:5678/webhook/aiorg-wazuh-alert`
   (en-tête `X-Aiorg-Token`) — voir `documentation/N8N.md`.
 - Activer les spécialistes utiles : `/activate soc-siem-expert`, `/activate ad-security-expert`…
-- Planifier `scripts\backup.ps1` (Planificateur de tâches Windows).
+- Renseigner `AIORG_BACKUP_SECONDARY` (disque externe ou NAS) dans `.env`.
+- Conserver `N8N_ENCRYPTION_KEY` dans un gestionnaire de mots de passe (restauration hors de ce compte Windows).
+- Supprimer la branche `backup/pre-identity-rewrite-20261129` quand la réécriture est validée (décision du propriétaire).
 
 ## Optionnel
 

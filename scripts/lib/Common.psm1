@@ -30,10 +30,10 @@ function Reset-CheckReport { $script:Report.Clear() }
 
 # ---------------------------------------------------------------- chemins
 function Get-AiorgRoot {
-    return (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    return (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
 }
 
-function Get-ComposeFile { Join-Path (Get-AiorgRoot) 'infrastructure\docker\docker-compose.yml' }
+function Get-ComposeFile { Join-Path (Get-AiorgRoot) 'infrastructure/docker/docker-compose.yml' }
 function Get-EnvPath { Join-Path (Get-AiorgRoot) '.env' }
 
 # ---------------------------------------------------------------- commandes natives
@@ -48,6 +48,10 @@ function Invoke-Native {
     #>
     param([Parameter(Mandatory)][string]$File, [string[]]$Arguments = @(),
           [switch]$Quiet, [switch]$AllowFail)
+    if (-not (Get-Command $File -ErrorAction SilentlyContinue)) {
+        if ($AllowFail) { return [pscustomobject]@{ Code = 127; Output = "commande introuvable : $File" } }
+        throw "Commande introuvable : $File"
+    }
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -180,7 +184,7 @@ function Get-OllamaModels([string]$BaseUrl = 'http://127.0.0.1:11434') {
 }
 
 function Get-ConfiguredOllamaModels {
-    $path = Join-Path (Get-AiorgRoot) 'config\models.yaml'
+    $path = Join-Path (Get-AiorgRoot) 'config/models.yaml'
     $models = @()
     foreach ($line in [System.IO.File]::ReadAllLines($path)) {
         if ($line -match '^\s*-\s*ollama/(\S+)') { $models += $Matches[1] }
@@ -250,6 +254,86 @@ function Save-CheckReport {
     foreach ($e in $Extra) { [void]$sb.AppendLine(''); [void]$sb.AppendLine($e) }
     Write-Utf8NoBom -Path $path -Text $sb.ToString()
     return $path
+}
+
+# ---------------------------------------------------------------- sauvegardes
+function Test-IsWindows { return ($env:OS -eq 'Windows_NT') }
+
+function Get-BackupConfig {
+    <# Paramètres lus dans .env (local, non versionné) avec valeurs par défaut. #>
+    $m = Read-EnvFile (Get-EnvPath)
+    function _v($k, $d) { if ($m.Contains($k) -and $m[$k]) { return $m[$k] } else { return $d } }
+    $defaultRoot = $(if (Test-IsWindows) { 'C:\AI-Backups' } else { Join-Path ([IO.Path]::GetTempPath()) 'aiorg-backups' })
+    return [pscustomobject]@{
+        Root           = (_v 'AIORG_BACKUP_ROOT' $defaultRoot)
+        Secondary      = (_v 'AIORG_BACKUP_SECONDARY' '')
+        KeepDaily      = [int](_v 'AIORG_BACKUP_KEEP_DAILY' '7')
+        KeepWeekly     = [int](_v 'AIORG_BACKUP_KEEP_WEEKLY' '4')
+        KeepMonthly    = [int](_v 'AIORG_BACKUP_KEEP_MONTHLY' '6')
+        Secrets        = (_v 'AIORG_BACKUP_ENV_MODE' 'dpapi')   # dpapi | none
+        PostgresImage  = 'pgvector/pgvector:0.8.7-pg17'
+        Env            = $m
+    }
+}
+
+function Write-OpLog {
+    param([string]$LogFile, [string]$Message, [ValidateSet('INFO','WARN','ERROR')][string]$Level = 'INFO')
+    $line = "{0} [{1}] {2}" -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'), $Level, $Message
+    $dir = Split-Path -Parent $LogFile
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $enc = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::AppendAllText($LogFile, $line + [Environment]::NewLine, $enc)
+    switch ($Level) { 'ERROR' { Write-Fail $Message } 'WARN' { Write-Warn2 $Message } default { Write-Info2 $Message } }
+}
+
+function Send-OwnerAlert {
+    <#
+      Notifie le propriétaire : 1) via l'orchestrateur (/notify -> Telegram) ;
+      2) à défaut, directement via l'API Telegram ; 3) journal d'événements Windows.
+      Ne lève jamais d'exception.
+    #>
+    param([string]$Text, [string]$Source = 'sauvegarde')
+    $m = Read-EnvFile (Get-EnvPath)
+    $sent = $false
+    try {
+        $body = @{ text = $Text; source = $Source } | ConvertTo-Json -Compress
+        Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8800/notify' -Headers (Get-ApiHeaders) `
+            -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 10 | Out-Null
+        $sent = $true
+    } catch { }
+    if (-not $sent -and $m['TELEGRAM_BOT_TOKEN'] -and $m['TELEGRAM_ALLOWED_USER_IDS']) {
+        foreach ($uid in ($m['TELEGRAM_ALLOWED_USER_IDS'] -split '[,;]' | Where-Object { $_.Trim() })) {
+            try {
+                $b = @{ chat_id = $uid.Trim(); text = "[$Source] $Text" } | ConvertTo-Json -Compress
+                Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$($m['TELEGRAM_BOT_TOKEN'])/sendMessage" `
+                    -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($b)) -TimeoutSec 15 | Out-Null
+                $sent = $true
+            } catch { }
+        }
+    }
+    if (Test-IsWindows) {
+        try { & eventcreate.exe /T ERROR /ID 901 /L APPLICATION /SO AIORG /D ("[$Source] " + $Text) 2>&1 | Out-Null } catch { }
+    }
+    return $sent
+}
+
+function Protect-BytesDpapi([byte[]]$Data) {
+    Add-Type -AssemblyName System.Security
+    return [System.Security.Cryptography.ProtectedData]::Protect($Data, $null,
+        [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+}
+
+function Unprotect-BytesDpapi([byte[]]$Data) {
+    Add-Type -AssemblyName System.Security
+    return [System.Security.Cryptography.ProtectedData]::Unprotect($Data, $null,
+        [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+}
+
+function Get-Sha256([string]$Path) { return (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant() }
+
+function Invoke-Docker {
+    param([string[]]$Arguments, [switch]$Quiet, [switch]$AllowFail)
+    return Invoke-Native -File 'docker' -Arguments $Arguments -Quiet:$Quiet -AllowFail:$AllowFail
 }
 
 Export-ModuleMember -Function *

@@ -6,7 +6,7 @@
 [CmdletBinding()]
 param([switch]$SelfTest, [int]$LogLines = 30)
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\Common.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib/Common.psm1') -Force -DisableNameChecking
 $root = Get-AiorgRoot
 Set-Location $root
 

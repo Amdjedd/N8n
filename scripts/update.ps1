@@ -24,13 +24,13 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-Import-Module (Join-Path $scriptRoot 'lib\Common.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $scriptRoot 'lib/Common.psm1') -Force -DisableNameChecking
 $root = Get-AiorgRoot
 Set-Location $root
 
 Write-Step 'Mise à jour depuis GitHub'
 if (-not $SkipBackup -and (Test-DockerReady)) {
-    & (Join-Path $scriptRoot 'backup.ps1')
+    & (Join-Path $scriptRoot 'backup.ps1') -Mode manual -Tag 'pre-update'
     if ($LASTEXITCODE -ne 0) { throw 'Sauvegarde en échec : mise à jour annulée' }
 }
 

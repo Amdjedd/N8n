@@ -31,12 +31,13 @@ param(
     [switch]$NonInteractive,
     [switch]$AutoInstall,
     [switch]$SkipWorkflows,
-    [switch]$SkipRestartTest
+    [switch]$SkipRestartTest,
+    [switch]$SkipTasks
 )
 
 $ErrorActionPreference = 'Stop'
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-Import-Module (Join-Path $scriptRoot 'lib\Common.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $scriptRoot 'lib/Common.psm1') -Force -DisableNameChecking
 
 function Confirm-Action([string]$Question) {
     if ($NonInteractive) { return [bool]$AutoInstall }
@@ -63,6 +64,9 @@ $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 Add-Check 'CPU' 'INFO' "$($cpu.Name.Trim()) · $($cpu.NumberOfCores) cœurs / $($cpu.NumberOfLogicalProcessors) threads"
 $gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name })
 Add-Check 'GPU' 'INFO' ($gpus -join ' ; ')
+if ($gpus -match 'Arc') {
+    Add-Check 'Accélération GPU' 'INFO' "Intel Arc détecté : prise en charge par Ollama via Vulkan à confirmer (ollama ps -> colonne PROCESSOR ; voir documentation/MODELS.md)"
+}
 $drive = (Split-Path -Qualifier $InstallPath).TrimEnd(':')
 $free = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)
 if ($free -ge 40) { Add-Check "Disque $drive" 'OK' "$free Go libres" } else { Add-Check "Disque $drive" 'WARN' "$free Go libres (40 Go+ recommandés)" }
@@ -277,7 +281,20 @@ if ($selftestJson) {
 } else { Add-Check 'Autotest' 'FAIL' 'sortie illisible (docker compose exec orchestrator python -m aiorg selftest)' }
 
 # =====================================================================
-Write-Step '10. Redémarrage des services'
+Write-Step '10. Sauvegardes'
+$bk = Get-BackupConfig
+& (Join-Path $InstallPath 'scripts/backup.ps1') -Mode manual -Tag 'installation' -NoAlert
+if ($LASTEXITCODE -eq 0) { Add-Check 'Sauvegarde initiale' 'OK' $bk.Root } else { Add-Check 'Sauvegarde initiale' 'FAIL' "voir $($bk.Root)\logs" }
+& (Join-Path $InstallPath 'scripts/verify-backup.ps1') -RestoreTest -NoAlert
+if ($LASTEXITCODE -eq 0) { Add-Check 'Test de restauration isolé' 'OK' 'comptages et chaîne d''audit conformes' } else { Add-Check 'Test de restauration isolé' 'FAIL' "voir $($bk.Root)\logs" }
+if (-not $SkipTasks) {
+    & (Join-Path $InstallPath 'scripts/register-tasks.ps1')
+    $t = @(Get-ScheduledTask -TaskPath '\AIORG\' -ErrorAction SilentlyContinue)
+    Add-Check 'Tâches planifiées' $(if ($t.Count -ge 3) { 'OK' } else { 'FAIL' }) (($t | ForEach-Object { $_.TaskName }) -join ', ')
+}
+
+# =====================================================================
+Write-Step '11. Redémarrage des services'
 # =====================================================================
 if (-not $SkipRestartTest) {
     Invoke-Compose -Arguments @('restart') -Quiet | Out-Null

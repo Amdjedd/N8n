@@ -55,3 +55,24 @@ La session cloud n'a accès qu'au dépôt `Amdjedd/N8n` (création d'un nouveau 
 
 ## ADR-013 — Sync + threads plutôt qu'asyncio [acceptée]
 Charge mono-utilisateur ; code synchrone plus simple à auditer et tester. Parallélisme borné (2 appels simultanés : Ollama sur CPU sérialise de toute façon). SQLite (tests) : accès sérialisés par verrou ; PostgreSQL : concurrence native, verrou consultatif pour la chaîne d'audit.
+
+## ADR-014 — Sauvegardes GFS cohérentes, vérifiées et testées [acceptée]
+`pg_dump -Fc` exécuté dans le conteneur PostgreSQL (instantané MVCC cohérent, jamais de copie de
+fichiers à chaud), exports n8n et agents, manifeste SHA-256 ; rotation 7 quotidiennes / 4
+hebdomadaires / 6 mensuelles ; seconde destination ; vérification immédiate ; restauration de test
+hebdomadaire dans un environnement Docker isolé et éphémère ; alertes Telegram et journal Windows.
+`.env` chiffré DPAPI (compte Windows courant) : sans lui, les identifiants n8n sont irrécupérables.
+Limite : une archive DPAPI ne se déchiffre que par le même utilisateur sur la même machine —
+conserver aussi `N8N_ENCRYPTION_KEY` dans un gestionnaire de mots de passe.
+
+## ADR-015 — Identité Git du propriétaire et historique réattribué [acceptée]
+Les 5 commits initiaux (auteur et commiteur « Claude ») ont été réattribués à
+`Amdjedd <161546802+Amdjedd@users.noreply.github.com>` (adresse noreply, choix du propriétaire) et
+la mention « Co-Authored-By: Claude » retirée ; arbres de fichiers inchangés (vérifié). Historique
+d'origine conservé dans la branche `backup/pre-identity-rewrite-20261129`. Publication par
+`--force-with-lease` sur l'empreinte attendue. Futurs commits : `scripts\sync.ps1 identity`.
+
+## ADR-016 — Démarrage automatique par tâche planifiée à l'ouverture de session [acceptée]
+Docker Desktop exige une session utilisateur ; un service Windows ne garantirait donc rien de
+plus. La tâche `\AIORG\Autostart` lance Ollama, Docker Desktop et la pile ; les conteneurs ont
+`restart: unless-stopped` et des healthchecks.

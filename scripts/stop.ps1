@@ -9,7 +9,7 @@
 [CmdletBinding()]
 param([switch]$Down, [switch]$Emergency)
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\Common.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib/Common.psm1') -Force -DisableNameChecking
 Set-Location (Get-AiorgRoot)
 
 if ($Emergency) {

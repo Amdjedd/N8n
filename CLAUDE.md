@@ -8,31 +8,39 @@ Ce dépôt contient l'organisation multi-agents IA personnelle du propriétaire
 Avant toute action, lire : `INSTALLATION_STATUS.md`, `NEXT_STEPS.md`,
 `DECISIONS.md`, `SECURITY.md`.
 
-## Procédure « MON HP EST CONNECTÉ. RÉCUPÈRE LE PROJET GITHUB ET INSTALLE MON INFRASTRUCTURE. »
+## Procédure « MON HP EST CONNECTÉ… » (installation sur le HP)
 
 Exécuter **sur le HP** (PowerShell), dans cet ordre, en rendant compte à chaque étape :
 
-1. **Vérifier l'environnement** : `$PSVersionTable`, `Get-CimInstance Win32_OperatingSystem`,
-   `docker version`, `ollama --version`, `ollama list`, `git --version`.
-   Ne jamais télécharger de modèle Ollama sans accord explicite du propriétaire.
-2. **Récupérer le projet** :
+1. **Diagnostic réel** (ne rien supposer) : `$PSVersionTable`, `Get-CimInstance Win32_OperatingSystem`,
+   `Win32_Processor`, `Win32_ComputerSystem` (RAM), `Win32_VideoController` (Intel Arc), `Get-PSDrive C`,
+   `wsl --status`, `systeminfo` (virtualisation), `docker version`, `git --version`, `gh --version`,
+   `ollama --version`, `ollama list`, ports (`Get-NetTCPConnection -State Listen`).
+2. **Sauvegarder avant toute modification** : si `C:\AI-Infrastructure` existe et contient du travail,
+   copie horodatée (`Copy-Item -Recurse C:\AI-Infrastructure C:\AI-Backups\pre-sync-<date>`) et
+   `git stash list` / `git status` ; ne jamais supprimer de travail local.
+3. **Synchroniser GitHub** :
    - absent : `git clone --branch claude/ai-agent-infrastructure-f4k8j8 https://github.com/Amdjedd/N8n.git C:\AI-Infrastructure`
-   - présent : `powershell -ExecutionPolicy Bypass -File C:\AI-Infrastructure\scripts\update.ps1`
-3. **Lire la documentation** : `README.md`, `ARCHITECTURE.md`, `documentation\INSTALL_HP.md`.
-4. **Installer en mode non interactif** (Claude Code ne peut pas répondre aux saisies masquées) :
-   `powershell -ExecutionPolicy Bypass -File C:\AI-Infrastructure\scripts\install.ps1 -NonInteractive`
-   Les secrets internes (mots de passe PostgreSQL, jetons API, HMAC, clé n8n) sont générés localement.
-5. **Secrets du propriétaire** : demander au propriétaire d'ouvrir lui-même
-   `notepad C:\AI-Infrastructure\.env` et de renseigner `TELEGRAM_BOT_TOKEN`,
-   `TELEGRAM_ALLOWED_USER_IDS`, et optionnellement `ANTHROPIC_API_KEY`.
-   **Ne jamais demander, afficher, journaliser ou committer un secret.** Puis `scripts\start.ps1`.
-6. **Modèles** : présenter la sortie d'`ollama list` et les recommandations de
-   `documentation\MODELS.md` ; ne lancer `ollama pull` qu'après validation.
-7. **Vérifier** : `scripts\diagnose.ps1 -SelfTest` ; tester depuis Telegram `/health`,
-   `/agents`, une consultation, un débat, une approbation.
-8. **Rapport** : synthétiser `reports\install-report-*.md` (non versionné), puis mettre à
-   jour la section « Installation HP » de `INSTALLATION_STATUS.md` et `NEXT_STEPS.md`,
-   committer et pousser (aucun secret, aucune donnée personnelle).
+   - présent : `git fetch origin` ; comparer (`git log --oneline HEAD..origin/<branche>` et inverse) ;
+     l'historique distant a été **réécrit** le 2026-11-29 (réattribution à Amdjedd, ADR-015) : un clone
+     antérieur doit être réaligné sans perte (`git branch sauvegarde-locale` puis
+     `git reset --keep origin/<branche>` et réappliquer les commits locaux par `git cherry-pick`).
+   - identité : `scripts\sync.ps1 identity` (Amdjedd <161546802+Amdjedd@users.noreply.github.com>).
+4. **Lire** : `README.md`, `ARCHITECTURE.md`, `documentation\INSTALL_HP.md`, `documentation\MODELS.md`.
+5. **Installer** : `powershell -ExecutionPolicy Bypass -File C:\AI-Infrastructure\scripts\install.ps1 -NonInteractive`
+   (secrets internes générés ; sauvegarde initiale ; test de restauration isolé ; tâches planifiées).
+6. **Secrets du propriétaire** : lui demander d'éditer lui-même `notepad C:\AI-Infrastructure\.env`
+   (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER_IDS`, optionnellement `ANTHROPIC_API_KEY`,
+   `AIORG_BACKUP_SECONDARY`). **Ne jamais demander, afficher, journaliser ou committer un secret.**
+   Puis `scripts\stop.ps1; scripts\start.ps1`.
+7. **Modèles** : étudier sur la machine (noms exacts, tailles, RAM libre, Intel Arc/Vulkan selon
+   `documentation\MODELS.md` §6) ; proposer la liste ; `ollama pull` **uniquement après accord**.
+   Mesurer chaque modèle (temps, RAM, `ollama ps` PROCESSOR) ; ne jamais affirmer un usage GPU non prouvé.
+8. **Valider** : `scripts\status.ps1`, `scripts\diagnose.ps1 -SelfTest`, `scripts\verify-backup.ps1 -RestoreTest`,
+   persistance (redémarrage Docker, recréation des conteneurs), Telegram si configuré.
+   **Interdit : `docker compose down -v`, `docker volume rm`, `docker system prune --volumes`.**
+9. **Rapport** : synthétiser `reports\install-report-*.md`, mettre à jour « Installation HP » dans
+   `INSTALLATION_STATUS.md`, `NEXT_STEPS.md`, `CHANGELOG.md` ; publier via `scripts\sync.ps1 push`.
 
 ## Règles permanentes
 

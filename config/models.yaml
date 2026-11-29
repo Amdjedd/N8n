@@ -75,6 +75,16 @@ profiles:
       - ollama/llama3.1:8b
       - claude/claude-opus-5-5
 
+  # Raisonnement local (modèles « thinking » : plus lents, chaîne de pensée
+  # <think>…</think> filtrée automatiquement avant analyse du JSON)
+  local-reasoning:
+    max_tokens: 6000
+    chain:
+      - ollama/deepseek-r1:14b
+      - ollama/deepseek-r1:8b
+      - ollama/qwen3:30b-a3b
+      - ollama/qwen3:8b
+
   # Raisonnement complexe (escalade automatique si complexité élevée)
   reasoning:
     max_tokens: 8000
@@ -82,6 +92,8 @@ profiles:
     chain:
       - claude/claude-opus-5-5
       - ollama/qwen3:30b-a3b
+      - ollama/deepseek-r1:14b
+      - ollama/deepseek-r1:8b
       - ollama/qwen3:14b
       - ollama/qwen3:8b
 

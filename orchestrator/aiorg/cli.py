@@ -11,6 +11,7 @@
   approvals list|approve|reject
   killswitch on|off
   audit-verify           vérifier l'intégrité du journal d'audit
+  stats                  comptages de contrôle JSON (sauvegardes)
   mcp                    serveur MCP stdio (outils en lecture + lancement de missions)
 """
 from __future__ import annotations
@@ -300,6 +301,38 @@ def cmd_agents(args: argparse.Namespace) -> int:
         print(c.commands.handle(f"/create {args.value}", owner).text)
     elif args.action == "export":
         print(c.registry.export_yaml(args.value))
+    elif args.action == "export-all":
+        from pathlib import Path
+
+        out = Path(args.value or "agents-export")
+        out.mkdir(parents=True, exist_ok=True)
+        for spec in c.registry.list():
+            (out / f"{spec.id}.yaml").write_text(c.registry.export_yaml(spec.id), encoding="utf-8")
+        print(f"{len(c.registry.list())} agent(s) exporté(s) dans {out}")
+    return 0
+
+
+def collect_stats() -> dict[str, Any]:
+    """Comptages de contrôle (manifeste de sauvegarde, vérification de restauration)."""
+    from sqlalchemy import func, select
+
+    from . import db as dbm
+
+    c = _container()
+    out: dict[str, Any] = {}
+    with c.db.connect() as conn:
+        for name in ("agents", "missions", "messages", "memories", "approvals", "usage", "audit_log"):
+            table = getattr(dbm, name)
+            out[name] = int(conn.execute(select(func.count()).select_from(table)).scalar_one())
+        out["agents_dynamic"] = int(conn.execute(
+            select(func.count()).select_from(dbm.agents).where(dbm.agents.c.builtin.is_(False))).scalar_one())
+    ok, bad = c.audit.verify()
+    out["audit_intact"] = ok
+    return out
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    print(json.dumps(collect_stats(), ensure_ascii=False))
     return 0
 
 
@@ -350,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--agents")
     m.add_argument("--local", action="store_true")
     a = sub.add_parser("agents")
-    a.add_argument("action", choices=["list", "show", "activate", "create", "export"])
+    a.add_argument("action", choices=["list", "show", "activate", "create", "export", "export-all"])
     a.add_argument("value", nargs="?", default="")
     ap = sub.add_parser("approvals")
     ap.add_argument("action", choices=["list", "approve", "reject"])
@@ -360,13 +393,15 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("state", choices=["on", "off"])
     sub.add_parser("audit-verify")
     sub.add_parser("mcp", help="serveur MCP (stdio) relayant l'API locale")
+    sub.add_parser("stats", help="comptages de contrôle (JSON)")
     args = p.parse_args(argv)
-    _setup_logging(os.environ.get("AIORG_LOG_LEVEL", "WARNING" if args.cmd in ("demo", "selftest", "mcp") else "INFO"))
+    _setup_logging(os.environ.get("AIORG_LOG_LEVEL", "WARNING" if args.cmd in ("demo", "selftest", "mcp", "stats") else "INFO"))
     if args.cmd == "mcp":  # stdout réservé au protocole JSON-RPC
         logging.getLogger().handlers[0].stream = sys.stderr
     handlers = {"serve": cmd_serve, "doctor": cmd_doctor, "selftest": cmd_selftest, "demo": cmd_demo,
                 "mission": cmd_mission, "agents": cmd_agents, "approvals": cmd_approvals,
-                "killswitch": cmd_killswitch, "audit-verify": cmd_audit_verify, "mcp": cmd_mcp}
+                "killswitch": cmd_killswitch, "audit-verify": cmd_audit_verify, "mcp": cmd_mcp,
+                "stats": cmd_stats}
     return handlers[args.cmd](args)
 
 

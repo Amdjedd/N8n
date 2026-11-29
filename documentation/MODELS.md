@@ -23,6 +23,13 @@ RAM ≈ taille du fichier modèle + contexte (≈ 0,5–2 Go pour 8 k tokens). G
 | `qwen3:32b` | 20 Go | dense, qualité élevée | très lent sur CPU |
 | `llama3.3:70b` | 43 Go | tient en RAM mais inutilisable en interactif sur CPU | ❌ |
 | `nomic-embed-text` | 0,27 Go | embeddings mémoire (768 dim.) | rapide |
+| `deepseek-r1:8b` | ~5 Go | raisonnement (modèle « thinking », distillé) | lent (longues chaînes de pensée) |
+| `deepseek-r1:14b` | ~9 Go | raisonnement local plus solide | très lent sur CPU |
+| `deepseek-r1:32b` | ~20 Go | raisonnement, qualité supérieure | inutilisable en interactif sur CPU |
+
+> **À confirmer sur le HP** : l'accès à `ollama.com` est bloqué depuis l'environnement cloud ; noms
+> exacts, tailles et quantifications seront relevés sur la machine (`ollama pull` puis `ollama show
+> <modèle>`) avant toute adoption. Les DeepSeek complets (V3 / R1 671B) sont hors de portée de 64 Go.
 
 \* Les débits dépendent du CPU exact (cœurs, AVX2/AVX-512), de la mémoire et du
 contexte : mesurer sur le HP (`ollama run <modèle> --verbose` affiche les tokens/s).
@@ -77,3 +84,21 @@ mesuré et enregistré (`/budget`, table `usage`).
 Garde-fous : `max_cost_usd` par mission (0,50 $), `AIORG_DAILY_BUDGET_USD` (2,00 $),
 estimation avant chaque appel cloud, repli local automatique si le budget est atteint.
 Le choix d'un modèle Claude moins cher relève du propriétaire (`config/local/models.yaml`).
+
+## 6. GPU Intel Arc et Vulkan
+
+- Fait vérifié (notes de version Ollama, v0.40.17 du 10/11/2026) : Ollama dispose d'un backend
+  **Vulkan** et a corrigé des problèmes d'allocation sur les **GPU intégrés Windows**. Dernière
+  version stable relevée : **v0.40.19** (26/11/2026).
+- Non vérifié depuis le cloud : variable d'activation éventuelle, statut expérimental, prise en
+  charge précise de votre modèle d'Arc. À établir sur le HP, sans présupposé :
+  1. `ollama --version` ; journal de démarrage d'Ollama (`%LOCALAPPDATA%\Ollama\server.log`) :
+     bibliothèque GPU détectée (Vulkan / Intel) ou CPU seul ;
+  2. charger un modèle puis `ollama ps` : colonne **PROCESSOR** (`100% GPU`, `x%/y% CPU/GPU` ou `100% CPU`) ;
+  3. Gestionnaire des tâches → GPU → « Calcul » pendant une génération ;
+  4. comparer les tokens/s (`ollama run <modèle> --verbose`) avec et sans accélération.
+- Un GPU Arc **intégré** partage la RAM système : il accélère le calcul mais n'ajoute pas de mémoire.
+  Aucun rapport ne présentera un modèle comme « sur GPU » sans la preuve de `ollama ps`.
+
+Profils DeepSeek : `local-reasoning` (deepseek-r1:14b → 8b → qwen3:30b-a3b → qwen3:8b), et
+DeepSeek en secours local du profil `reasoning`. Un modèle non installé est ignoré.
