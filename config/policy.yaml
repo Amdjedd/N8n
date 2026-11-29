@@ -1,0 +1,97 @@
+# =====================================================================
+# Politique d'autonomie et d'approbation — mode APPROVAL
+# ---------------------------------------------------------------------
+# Les agents ANALYSENT, PLANIFIENT, CONSULTENT et RÉDIGENT librement.
+# Toute action ayant un effet hors de l'orchestrateur passe par la
+# passerelle d'approbation (ApprovalGate) :
+#   auto     -> autorisée sans intervention (aucun effet externe)
+#   required -> demande d'approbation explicite du propriétaire
+#   deny     -> refusée, non approuvable (modifier cette politique)
+# Surcharge locale non versionnée : config/local/policy.yaml
+# =====================================================================
+
+mode: approval
+
+# Périmètre autorisé pour les tests offensifs (votre laboratoire).
+# Toute cible offensive hors de ces réseaux/hôtes est REFUSÉE.
+# À ADAPTER à votre lab (VM Kali, OPNsense, Wazuh...).
+lab_scope:
+  networks:
+    - 192.168.56.0/24     # VirtualBox host-only (exemple)
+    - 10.10.10.0/24       # réseau lab (exemple)
+  hostnames:
+    - lab.local
+    - "*.lab.local"
+
+# Durée de validité d'une demande d'approbation
+approval_ttl_minutes: 60
+
+# Risques "high" et "critical" : un code de confirmation est exigé
+# (inclus dans le bouton Telegram, ou /approve <id> <code>).
+confirmation_code_for: [high, critical]
+
+actions:
+  report.write:            { risk: low,      approval: auto }
+  script.draft:            { risk: low,      approval: auto }
+  workflow.draft:          { risk: low,      approval: auto }
+  memory.write.collective: { risk: low,      approval: required }
+  agent.create:            { risk: medium,   approval: required }
+  agent.permissions:       { risk: critical, approval: required }
+  external.access:         { risk: medium,   approval: required, permission: network.external }
+  exec.command:            { risk: high,     approval: required, permission: exec.lab }
+  deploy.production:       { risk: critical, approval: required, permission: deploy }
+  communication.external:  { risk: high,     approval: required, permission: comms.external }
+  spend:                   { risk: high,     approval: required, permission: spend }
+  offensive.test:          { risk: high,     approval: required, permission: offensive.lab, scope: lab_only }
+  # Tout type d'action inconnu est traité comme sensible
+  unknown:                 { risk: high,     approval: required }
+
+# Motifs de commandes destructrices : élèvent le risque à "critical".
+# Expressions régulières, insensibles à la casse.
+destructive_patterns:
+  - '\brm\s+-[a-z]*r[a-z]*f'
+  - '\bmkfs(\.\w+)?\b'
+  - '\bdd\s+if='
+  - '\bshred\b'
+  - '\bwipefs\b'
+  - '\bformat(-volume)?\b'
+  - 'remove-item\b.*-recurse'
+  - '\bdel\s+/[sq]'
+  - '\brmdir\s+/s'
+  - '\bdrop\s+(table|database|schema)\b'
+  - '\btruncate\s+table\b'
+  - '\bshutdown\b'
+  - '\breboot\b'
+  - '\bstop-computer\b'
+  - '\brestart-computer\b'
+  - '\biptables\s+-f\b'
+  - '\bnft\s+flush\b'
+  - '\bpfctl\s+-f\b'
+  - '\buserdel\b'
+  - '\bchmod\s+-r\s+777\b'
+  - '\bclear-eventlog\b'
+  - '\bwevtutil\s+cl\b'
+  - '\bvssadmin\s+delete\b'
+  - '\bbcdedit\b'
+  - '\bcurl\b.*\|\s*(ba)?sh'
+  - 'invoke-expression|\biex\b'
+
+# Mots-clés signalant un test offensif (si le type déclaré est autre)
+offensive_keywords:
+  - nmap
+  - masscan
+  - metasploit
+  - msfconsole
+  - hydra
+  - sqlmap
+  - nikto
+  - crackmapexec
+  - netexec
+  - impacket
+  - responder
+  - mimikatz
+  - kerbrute
+  - bloodhound
+  - gobuster
+  - ffuf
+  - exploit

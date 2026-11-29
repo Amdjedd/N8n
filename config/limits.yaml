@@ -1,0 +1,37 @@
+# =====================================================================
+# Limites anti-boucle et maîtrise des coûts (par mission)
+# Une mission qui atteint une limite s'arrête proprement et produit un
+# rapport partiel (statut budget_exhausted). Surcharge locale possible :
+# config/local/limits.yaml
+# =====================================================================
+
+mission:
+  max_rounds: 3              # tours de débat max
+  max_messages: 60           # messages inter-agents max
+  max_llm_calls: 30          # appels modèle max
+  max_tokens: 120000         # tokens (entrée + sortie) max
+  max_cost_usd: 0.50         # dépense cloud max par mission
+  max_seconds: 1800          # durée max (CPU local : prévoir large)
+  max_specialists: 4         # spécialistes consultés simultanément
+  max_questions_per_agent: 2 # questions inter-agents par agent et par tour
+  max_consult_depth: 1       # A interroge B ; B ne peut pas relancer C
+  second_consultation: true  # une seconde consultation ciblée autorisée
+
+# Exécution parallèle des consultations. Ollama sur CPU traite les
+# requêtes en série par défaut (OLLAMA_NUM_PARALLEL) : 2 est raisonnable.
+parallelism:
+  max_parallel_calls: 2
+
+# Contexte transmis aux modèles (on n'envoie JAMAIS tout l'historique)
+context:
+  memory_items_individual: 3
+  memory_items_collective: 3
+  memory_chars_budget: 3000
+  thread_messages: 6
+  thread_chars_budget: 4000
+  peer_position_chars: 900
+
+# Convergence des débats
+debate:
+  stop_when_no_new_challenges: true
+  confidence_spread_threshold: 0.4

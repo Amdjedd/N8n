@@ -1,0 +1,111 @@
+# =====================================================================
+# Routage des modèles IA
+# ---------------------------------------------------------------------
+# Chaque "profil" est une chaîne de secours ordonnée : le routeur essaie
+# le premier candidat disponible, puis le suivant en cas d'échec
+# (indisponibilité, erreur, refus, budget épuisé).
+#
+# Règles :
+#  - Un modèle Ollama n'est utilisé QUE s'il est déjà installé
+#    (`ollama list`). Le routeur ne télécharge jamais de modèle.
+#  - Un modèle Claude n'est utilisé que si ANTHROPIC_API_KEY est défini
+#    ET que le plafond de dépenses journalier n'est pas atteint.
+#  - Une mission "local_only" (données sensibles : logs, IP internes)
+#    ignore tous les candidats cloud.
+#
+# Pour changer de modèle Claude (ex. claude-sonnet-5-5, moins cher),
+# modifiez les candidats "claude/..." ci-dessous : c'est votre décision.
+# Surcharge locale non versionnée possible : config/local/models.yaml
+# =====================================================================
+
+providers:
+  ollama:
+    enabled: true
+    timeout_s: 600          # CPU : les réponses longues peuvent être lentes
+    num_ctx: 8192           # fenêtre de contexte demandée à Ollama
+    keep_alive: "10m"       # garde le modèle chargé en RAM 10 min
+    models_cache_ttl_s: 60  # cache de `ollama list`
+  claude:
+    enabled: true
+    timeout_s: 180
+    max_retries: 2
+    # Repli serveur en cas de refus (stop_reason=refusal) — beta
+    # server-side-fallback-2026-07-01. Mettre false pour le désactiver.
+    refusal_fallback: true
+
+# Tarifs USD par million de tokens (API Anthropic, cache 2026-11).
+# Vérifier régulièrement : https://www.anthropic.com/pricing
+pricing_usd_per_mtok:
+  claude-opus-5-5:   { input: 4.00, output: 20.00 }
+  claude-sonnet-5-5: { input: 2.00, output: 10.00 }
+  claude-haiku-5-5:  { input: 0.10, output: 0.50 }
+
+# Circuit breaker : un fournisseur en échec est écarté N secondes
+circuit_breaker:
+  failure_threshold: 2
+  cooldown_s: 120
+
+profiles:
+  # Tâches simples, reformulation, classification : local et rapide
+  local-fast:
+    max_tokens: 2048
+    chain:
+      - ollama/qwen3:8b
+      - ollama/llama3.1:8b
+      - ollama/qwen2.5:7b
+      - ollama/gemma3:4b
+
+  # Code, scripts, configurations
+  local-code:
+    max_tokens: 4096
+    chain:
+      - ollama/qwen2.5-coder:14b
+      - ollama/qwen3:14b
+      - ollama/qwen2.5-coder:7b
+      - ollama/qwen3:8b
+
+  # Analyse technique des spécialistes (défaut) : local d'abord
+  analysis:
+    max_tokens: 4096
+    chain:
+      - ollama/qwen3:30b-a3b
+      - ollama/qwen3:14b
+      - ollama/gemma3:12b
+      - ollama/qwen3:8b
+      - ollama/llama3.1:8b
+      - claude/claude-opus-5-5
+
+  # Raisonnement complexe (escalade automatique si complexité élevée)
+  reasoning:
+    max_tokens: 8000
+    effort: medium
+    chain:
+      - claude/claude-opus-5-5
+      - ollama/qwen3:30b-a3b
+      - ollama/qwen3:14b
+      - ollama/qwen3:8b
+
+  # Manager : planification, synthèse, arbitrage
+  manager:
+    max_tokens: 8000
+    effort: high
+    chain:
+      - claude/claude-opus-5-5
+      - ollama/qwen3:30b-a3b
+      - ollama/qwen3:14b
+      - ollama/qwen3:8b
+      - ollama/llama3.1:8b
+
+# Escalade automatique : si la complexité estimée d'une tâche est "high"
+# et que l'agent l'autorise (allow_escalation: true), son profil est
+# remplacé par celui-ci.
+escalation:
+  high_complexity_profile: reasoning
+
+embeddings:
+  provider: ollama
+  model: nomic-embed-text   # 768 dimensions, ~270 Mo
+  dimensions: 768
+  # Si le modèle d'embedding est absent : embedding lexical déterministe
+  # (hashing) — moins pertinent mais fonctionnel et gratuit.
+  fallback: hashing

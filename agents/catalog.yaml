@@ -1,0 +1,230 @@
+# =====================================================================
+# Catalogue des spécialistes activables
+# ---------------------------------------------------------------------
+# Ces spécialistes ne sont PAS actifs par défaut (sobriété : chaque agent
+# actif élargit le choix du planificateur). Activation :
+#   Telegram : /activate <id>
+#   CLI      : python -m aiorg agents activate <id>
+# L'activation instancie agents/templates/specialist.template.yaml
+# SANS appel IA, avec les permissions par défaut (sûres).
+# Les 4 agents du noyau (manager, cyber-expert, network-expert,
+# dev-expert) sont définis dans leurs propres fichiers.
+# =====================================================================
+
+cybersecurity:
+  - id: soc-siem-expert
+    name: Expert SOC/SIEM
+    aliases: [siem, wazuh, splunk, elastic]
+    model_profile: analysis
+    skills: [Wazuh, règles Sigma, corrélation, tri d'alertes, MITRE ATT&CK]
+    focus: Détection, corrélation d'événements, ingénierie de règles et tri d'alertes.
+  - id: edr-xdr-expert
+    name: Expert EDR/XDR
+    aliases: [edr, xdr, defender, sysmon]
+    model_profile: analysis
+    skills: [Sysmon, Microsoft Defender for Endpoint, télémétrie endpoint, chasse aux menaces]
+    focus: Télémétrie endpoint, détection comportementale, chasse aux menaces.
+  - id: linux-kali-expert
+    name: Expert Linux/Kali
+    aliases: [linux, kali, bash, systemd]
+    model_profile: analysis
+    skills: [administration Linux, durcissement CIS, Kali Linux, auditd, SELinux/AppArmor]
+    focus: Administration, durcissement et outillage Linux/Kali.
+  - id: ad-security-expert
+    name: Expert Active Directory
+    aliases: [ad, active directory, kerberos, gpo, ldap]
+    model_profile: analysis
+    skills: [Kerberos, NTLM, GPO, tiering AD, PingCastle, BloodHound (lab)]
+    focus: Sécurité et durcissement Active Directory, chemins d'attaque.
+  - id: pentest-expert
+    name: Expert Pentest
+    aliases: [pentest, test d'intrusion, audit offensif]
+    model_profile: analysis
+    skills: [PTES, OWASP WSTG, reconnaissance, exploitation en lab, rapport d'audit]
+    focus: Tests d'intrusion en laboratoire autorisé, de la reconnaissance au rapport.
+  - id: redteam-expert
+    name: Expert Red Team
+    aliases: [red team, adversary emulation]
+    model_profile: reasoning
+    skills: [émulation d'adversaire, ATT&CK, C2 en lab, OPSEC]
+    focus: Émulation d'adversaire en laboratoire autorisé.
+  - id: blueteam-expert
+    name: Expert Blue Team
+    aliases: [blue team, défense, defense, durcissement]
+    model_profile: analysis
+    skills: [durcissement, détection, purple teaming, MITRE D3FEND]
+    focus: Défense, durcissement et amélioration continue de la détection.
+  - id: forensic-expert
+    name: Expert Forensic
+    aliases: [forensic, forensique, dfir, volatility]
+    model_profile: analysis
+    skills: [acquisition, chaîne de preuve, Volatility, timeline, artefacts Windows/Linux]
+    focus: Investigation numérique et préservation de la preuve (RFC 3227).
+  - id: incident-response-expert
+    name: Expert Réponse à incident
+    aliases: [incident, ir, réponse à incident, csirt]
+    model_profile: reasoning
+    skills: [NIST SP 800-61r3, confinement, éradication, communication de crise]
+    focus: Coordination de la réponse à incident.
+  - id: cloud-security-expert
+    name: Expert Cloud Security
+    aliases: [cloud, aws, azure, gcp, kubernetes]
+    model_profile: analysis
+    skills: [CSPM, IAM, CIS Benchmarks cloud, Kubernetes, conteneurs]
+    focus: Sécurité des environnements cloud et conteneurisés.
+  - id: soc-automation-expert
+    name: Expert Automatisation SOC
+    aliases: [soar, automatisation soc, playbook]
+    model_profile: local-code
+    skills: [SOAR, n8n, playbooks, API Wazuh/OPNsense, enrichissement]
+    focus: Automatisation des playbooks SOC (n8n, API).
+
+development:
+  - id: software-architect
+    name: Architecte logiciel
+    aliases: [architecte, architecture logicielle]
+    model_profile: reasoning
+    skills: [architecture, ADR, modélisation, scalabilité, sécurité by design]
+    focus: Conception d'architectures et décisions techniques documentées.
+  - id: python-dev
+    name: Développeur Python
+    aliases: [python, pytest]
+    model_profile: local-code
+    skills: [Python 3.12, typage, pytest, packaging]
+    focus: Développement Python testé et typé.
+  - id: javascript-dev
+    name: Développeur JavaScript
+    aliases: [javascript, js, typescript, node]
+    model_profile: local-code
+    skills: [TypeScript, Node.js, tests, npm]
+    focus: Développement JavaScript/TypeScript.
+  - id: web-dev
+    name: Développeur Web
+    aliases: [web, frontend, html, css]
+    model_profile: local-code
+    skills: [HTML/CSS, accessibilité, frameworks front, OWASP Top 10]
+    focus: Développement web sécurisé.
+  - id: api-expert
+    name: Expert API
+    aliases: [api, rest, openapi]
+    model_profile: local-code
+    skills: [REST, OpenAPI, OAuth 2.1, OWASP API Top 10]
+    focus: Conception et sécurité des API.
+  - id: mcp-expert
+    name: Expert MCP
+    aliases: [mcp, model context protocol]
+    model_profile: local-code
+    skills: [Model Context Protocol, serveurs MCP, outils, sécurité des outils]
+    focus: Conception de serveurs et intégrations MCP.
+  - id: docker-expert
+    name: Expert Docker
+    aliases: [docker, compose, conteneur]
+    model_profile: local-code
+    skills: [Dockerfile, Compose, images minimales, durcissement conteneurs]
+    focus: Conteneurisation et durcissement.
+  - id: devops-expert
+    name: Expert DevOps
+    aliases: [devops, ci, cd, github actions]
+    model_profile: local-code
+    skills: [CI/CD, GitHub Actions, IaC, observabilité]
+    focus: Chaînes CI/CD et exploitation.
+  - id: database-expert
+    name: Expert Bases de données
+    aliases: [base de données, sql, postgresql, postgres]
+    model_profile: local-code
+    skills: [PostgreSQL, modélisation, index, pgvector, sauvegarde]
+    focus: Modélisation, performance et sécurité des bases de données.
+
+business:
+  - id: strategy-director
+    name: Directeur stratégie
+    aliases: [stratégie, strategie]
+    model_profile: reasoning
+    skills: [stratégie, priorisation, OKR, analyse de risques]
+    focus: Orientation stratégique et priorisation.
+  - id: market-analyst
+    name: Analyste de marché
+    aliases: [marché, marche, market]
+    model_profile: analysis
+    skills: [étude de marché, segmentation, TAM/SAM/SOM]
+    focus: Analyse de marché.
+  - id: marketing-expert
+    name: Expert Marketing
+    aliases: [marketing]
+    model_profile: analysis
+    skills: [positionnement, messages, contenus]
+    focus: Marketing et positionnement.
+  - id: seo-expert
+    name: Expert SEO
+    aliases: [seo, référencement]
+    model_profile: local-fast
+    skills: [SEO technique, contenu, mots-clés]
+    focus: Référencement naturel.
+  - id: acquisition-expert
+    name: Expert Acquisition
+    aliases: [acquisition, growth]
+    model_profile: analysis
+    skills: [canaux d'acquisition, funnel, métriques]
+    focus: Acquisition de clients.
+  - id: prospecting-expert
+    name: Expert Prospection
+    aliases: [prospection, prospect]
+    model_profile: local-fast
+    skills: [ciblage, séquences, qualification]
+    focus: Prospection (toute communication externe est soumise à approbation).
+  - id: sales-automation-expert
+    name: Expert Automatisation commerciale
+    aliases: [crm, automatisation commerciale]
+    model_profile: local-code
+    skills: [CRM, n8n, séquences automatisées]
+    focus: Automatisation commerciale.
+  - id: financial-analyst
+    name: Analyste financier
+    aliases: [finance, financier, budget]
+    model_profile: analysis
+    skills: [modèle financier, rentabilité, trésorerie]
+    focus: Analyse financière.
+  - id: monetization-expert
+    name: Expert Monétisation
+    aliases: [monétisation, pricing]
+    model_profile: analysis
+    skills: [modèles de revenus, pricing, offres]
+    focus: Monétisation et tarification.
+
+research:
+  - id: doc-researcher
+    name: Chercheur documentaire
+    aliases: [recherche, documentation]
+    model_profile: analysis
+    skills: [recherche documentaire, synthèse, bibliographie]
+    focus: Recherche et synthèse documentaire.
+  - id: technical-analyst
+    name: Analyste technique
+    aliases: [analyse technique]
+    model_profile: analysis
+    skills: [analyse comparative, benchmark, évaluation technique]
+    focus: Analyse technique comparative.
+  - id: source-verifier
+    name: Vérificateur de sources
+    aliases: [vérification, verification, fact-check, sources]
+    model_profile: reasoning
+    skills: [vérification des faits, fiabilité des sources, références primaires]
+    focus: Vérification indépendante des affirmations et des sources.
+  - id: competitive-analyst
+    name: Analyste concurrentiel
+    aliases: [concurrence, concurrentiel]
+    model_profile: analysis
+    skills: [veille concurrentielle, matrices comparatives]
+    focus: Analyse concurrentielle.
+  - id: tech-watch-expert
+    name: Expert Veille technologique
+    aliases: [veille, cti, threat intelligence]
+    model_profile: local-fast
+    skills: [veille, CVE, bulletins CERT-FR, flux RSS]
+    focus: Veille technologique et menaces.
+  - id: report-writer
+    name: Rédacteur de rapports
+    aliases: [rapport, rédaction, redaction]
+    model_profile: analysis
+    skills: [rédaction technique, rapport d'audit, style PFE]
+    focus: Rédaction de rapports professionnels.

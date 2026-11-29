@@ -1,0 +1,12 @@
+# Normalisation des fins de ligne.
+# Les scripts PowerShell sont en CRLF pour Windows PowerShell 5.1,
+# les scripts shell et Python en LF (exécutés dans les conteneurs Linux).
+* text=auto eol=lf
+*.ps1  text eol=crlf
+*.psm1 text eol=crlf
+*.psd1 text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.sh   text eol=lf
+*.png  binary
+*.jpg  binary
