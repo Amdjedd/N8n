@@ -141,3 +141,13 @@ def test_edit_command(container, owner):
 def test_agent_actor_cannot_killswitch(container):
     rep = container.commands.handle("/killswitch", Actor.agent("cyber-expert"))
     assert rep.text.startswith("⛔")
+
+
+def test_show_and_report_default_to_latest_mission(container, owner):
+    """Régression HP 2026-11-30 : « /show » sans identifiant répondait « Mission introuvable »."""
+    c = container.commands
+    assert c.handle("/show", owner).text == "Aucune mission."
+    rep = c.handle("Consulte l'expert réseau : faut-il bloquer le port 445 ?", owner)
+    shown = c.handle("/show", owner).text
+    assert shown.startswith(f"Mission {rep.mission_id}")
+    assert "Mission introuvable" in c.handle("/show M000000000000", owner).text

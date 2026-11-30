@@ -338,10 +338,18 @@ class CommandService:
             lines.append(f"🔐 {len(pend)} approbation(s) en attente : /pending")
         return Reply("\n".join(lines))
 
+    def _mission_or_latest(self, arg: str) -> dict[str, Any] | None:
+        """Mission désignée, ou la plus récente si aucun identifiant n'est donné (/show, /report seuls)."""
+        mid = arg.strip()
+        if mid:
+            return self.manager.get_mission(mid)
+        rows = self.manager.list_missions(1)
+        return self.manager.get_mission(rows[0]["id"]) if rows else None
+
     def cmd_show(self, arg: str, actor: Actor) -> Reply:
-        m = self.manager.get_mission(arg.strip())
+        m = self._mission_or_latest(arg)
         if not m:
-            return Reply("Mission introuvable.")
+            return Reply("Mission introuvable." if arg.strip() else "Aucune mission.")
         plan = m.get("plan") or {}
         agents = [s.get("agent_id") for s in plan.get("subtasks", [])] if plan else []
         summary = ((m.get("result") or {}).get("synthesis") or {}).get("summary", "")
@@ -352,7 +360,7 @@ class CommandService:
                      f"Rapport complet : /report {m['id']}")
 
     def cmd_report(self, arg: str, actor: Actor) -> Reply:
-        m = self.manager.get_mission(arg.strip())
+        m = self._mission_or_latest(arg)
         if not m or not m.get("report"):
             return Reply("Rapport indisponible (mission inconnue ou en cours).")
         return Reply(truncate(m["report"], 3500), document=(f"rapport-{m['id']}.md", m["report"]))
