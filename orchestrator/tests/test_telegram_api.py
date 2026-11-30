@@ -156,3 +156,23 @@ def test_api_token_placeholder_refused():
     c = make_container(api_token="CHANGE_ME")
     client = TestClient(create_app(c))
     assert client.get("/agents", headers={"Authorization": "Bearer CHANGE_ME"}).status_code == 503
+
+
+def test_get_updates_long_polling_params():
+    """Régression HP 2026-11-30 : le paramètre API `timeout` de getUpdates entrait en conflit
+    avec le délai HTTP de _call (TypeError à chaque cycle : le bot ne recevait rien)."""
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path.rsplit("/", 1)[-1], json.loads(request.content),
+                     request.extensions.get("timeout", {})))
+        result = [] if seen[-1][0] == "getUpdates" else {"id": 1, "username": "test_bot"}
+        return httpx.Response(200, json={"ok": True, "result": result})
+
+    client = TelegramClient("123:FAKE", transport=httpx.MockTransport(handler), timeout_s=40.0)
+    assert client.get_updates(offset=7, timeout=30) == []
+    method, body, tmo = seen[-1]
+    assert method == "getUpdates" and body["timeout"] == 30 and body["offset"] == 7
+    assert tmo.get("read") == 40  # délai HTTP = long polling + 10 s
+    client.get_me()
+    assert seen[-1][2].get("read") == 40.0  # délai par défaut du client conservé (jamais None)

@@ -38,8 +38,12 @@ class TelegramClient:
         self._file_base = f"{API}/bot{token}"
         self.client = httpx.Client(timeout=httpx.Timeout(timeout_s, connect=10.0), transport=transport)
 
-    def _call(self, method: str, timeout: float | None = None, **params: Any) -> Any:
-        r = self.client.post(f"{self._base}/{method}", json=params, timeout=timeout)
+    def _call(self, method: str, http_timeout: float | None = None, **params: Any) -> Any:
+        # `http_timeout` (délai HTTP) ne doit pas s'appeler `timeout` : getUpdates a son propre
+        # paramètre API `timeout` (durée du long polling), transmis dans **params.
+        # Sans délai explicite, on garde celui du client : passer timeout=None à httpx le DÉSACTIVERAIT.
+        kwargs: dict[str, Any] = {"timeout": http_timeout} if http_timeout is not None else {}
+        r = self.client.post(f"{self._base}/{method}", json=params, **kwargs)
         data = r.json() if r.content else {}
         if not data.get("ok"):
             # Ne jamais journaliser l'URL (elle contient le jeton)
@@ -53,7 +57,7 @@ class TelegramClient:
         params: dict[str, Any] = {"timeout": timeout, "allowed_updates": ["message", "callback_query"]}
         if offset is not None:
             params["offset"] = offset
-        return self._call("getUpdates", timeout=timeout + 10, **params) or []
+        return self._call("getUpdates", http_timeout=timeout + 10, **params) or []
 
     def send_message(self, chat_id: int, text: str, buttons: list[list[dict[str, str]]] | None = None) -> None:
         chunks = split_text(text)
