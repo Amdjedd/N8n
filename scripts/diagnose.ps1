@@ -45,10 +45,14 @@ if (Test-DockerReady) {
     Add-Check "Intégrité du journal d'audit" $(if ($av.Code -eq 0) { 'OK' } else { 'FAIL' }) $av.Output
     if ($SelfTest) {
         $st = Invoke-Compose -Arguments @('exec', '-T', 'orchestrator', 'python', '-m', 'aiorg', 'selftest', '--live') -AllowFail
-        Add-Check 'Autotest' $(if ($st.Code -eq 0) { 'OK' } else { 'FAIL' }) ''
+        $bad = @($st.Output -split "`n" | Where-Object { $_ -match '^\s*\[!!\]' } | ForEach-Object { $_.Trim() })
+        Add-Check 'Autotest' $(if ($st.Code -eq 0) { 'OK' } else { 'FAIL' }) ($bad -join ' ; ')
     }
     $logs = Invoke-Compose -Arguments @('logs', '--no-color', '--tail', "$LogLines", 'orchestrator') -Quiet -AllowFail
     $extra = @('## Derniers journaux orchestrateur', '```', $logs.Output, '```')
 } else { $extra = @() }
 $path = Save-CheckReport -Title 'Diagnostic AI Agent Infrastructure' -FileName "diagnose-$(Get-Date -Format yyyyMMdd-HHmmss).md" -Extra $extra
 Write-Host "`nRapport : $path" -ForegroundColor Magenta
+# Code de sortie non nul en cas d'échec (utilisable par une tâche planifiée ou un script appelant).
+if (@(Get-CheckReport | Where-Object { $_.Status -eq 'FAIL' }).Count -gt 0) { exit 1 }
+exit 0

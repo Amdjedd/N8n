@@ -2,6 +2,28 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnement sémantique.
 
+## [0.2.1] — 2026-11-30 — première installation réelle sur le HP
+
+### Corrigé (défauts invisibles dans le cloud, révélés sous Windows / services réels)
+- `install.ps1` : le rapport final était vidé par le réimport de `Common.psm1` dans les sous-scripts
+  (rapport « 0 échec » et code 0 malgré des FAIL). Sous-scripts exécutés en processus enfant
+  (`Invoke-AiorgScript`), aussi dans `backup`, `restore`, `update`, `sync`.
+- `verify-backup.ps1` : sous PowerShell 5.1, `@(... | ConvertFrom-Json).Count` valait 1 → toute
+  sauvegarde échouait (« 1 workflow < 4 attendus »).
+- Accents corrompus dans les journaux des tâches planifiées (sortie native décodée en OEM 850) et
+  dans `status.ps1` (lecture ANSI de fichiers UTF-8).
+- Manifeste : liste des images Docker (`compose images --format` n'accepte que `table|json`).
+- Alertes Windows : la source `AIORG` exige une création administrateur unique ; l'échec n'est plus
+  silencieux (`status.ps1`, `register-tasks.ps1` le signalent avec la commande à exécuter).
+- Telegram : le bot ne recevait **aucun** message (conflit du paramètre `timeout` de `getUpdates`
+  avec le délai HTTP) ; les autres appels n'avaient plus de délai HTTP (`timeout=None`).
+- `/show` et `/report` sans identifiant : dernière mission au lieu de « Mission introuvable ».
+- Autotest `--live` : faux négatif avec les modèles « thinking » (qwen3) ; `diagnose.ps1` nomme le
+  sous-test en échec et renvoie un code de sortie non nul.
+
+### Ajouté
+- Tests de régression (Telegram long polling, `/show` sans identifiant) : 102 tests.
+
 ## [0.2.0] — 2026-11-29
 
 ### Ajouté

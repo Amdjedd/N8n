@@ -85,6 +85,24 @@ Garde-fous : `max_cost_usd` par mission (0,50 $), `AIORG_DAILY_BUDGET_USD` (2,00
 estimation avant chaque appel cloud, repli local automatique si le budget est atteint.
 Le choix d'un modèle Claude moins cher relève du propriétaire (`config/local/models.yaml`).
 
+## 6 bis. Mesures réelles sur le HP (2026-11-30)
+
+HP ZBook 8 G1i, Intel Core Ultra 7 255H (16 cœurs), 64 Go, Intel Arc Pro 140T intégré, Ollama 0.40.19.
+Conditions de l'orchestrateur (`/api/chat`, `num_ctx` 8192, pensée par défaut), 3 essais par prompt.
+
+| Modèle (taille relevée) | Génération CPU | Génération iGPU | RAM (`ollama ps`) | Chargement à froid CPU / iGPU |
+|---|---|---|---|---|
+| `qwen3:8b` (5,2 Go) | 10,1 tok/s | 12,7 tok/s | 6,2 Go | 3,3 s / 6,8 s |
+| `qwen3:30b-a3b` (18–19 Go) | 21,0 tok/s | 21,4 tok/s | 18,2 Go | 10,1 s / 19,6 s |
+| `nomic-embed-text` (274 Mo) | — | — | < 1 Go | — |
+
+- Le MoE 30b-a3b est **deux fois plus rapide** que le 8b dense, pour une qualité supérieure.
+- Durées de mission mesurées : consultation d'un spécialiste (qwen3:8b, CPU) 494 s pour 4 appels ;
+  débat à 3 (2 tours, questions et contestations) 15 appels en 1 858 s, arrêté par `max_seconds` avant
+  la synthèse → `config\local\limits.yaml` porte `max_seconds` à 3600 sur ce poste.
+- Qualité : le 8b invente des faits (ports Wazuh 12200-12202 au lieu de 1514/1515/55000) ;
+  réserver les analyses au 30b-a3b ou à Claude.
+
 ## 6. GPU Intel Arc et Vulkan
 
 - Fait vérifié (notes de version Ollama, v0.40.17 du 10/11/2026) : Ollama dispose d'un backend

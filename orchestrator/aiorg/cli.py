@@ -208,7 +208,11 @@ def run_live_checks(live: bool) -> dict[str, Any]:
                         r = ol.generate(small[0], LLMRequest(system="Réponds en un mot.",
                                                              messages=[{"role": "user", "content": "Dis OK."}],
                                                              max_tokens=20))
-                        out["ollama_generation"] = {"ok": bool(r.text.strip()), "modele": small[0],
+                        # Les modèles « thinking » (qwen3, deepseek-r1) consomment ces 20 tokens en
+                        # réflexion : texte visible vide alors que le modèle génère bien (faux négatif
+                        # constaté sur le HP). Le critère est donc la production effective de tokens.
+                        out["ollama_generation"] = {"ok": bool(r.text.strip()) or r.tokens_out > 0,
+                                                    "modele": small[0], "tokens": r.tokens_out,
                                                     "duree_s": round(time.monotonic() - t0, 1)}
                     except Exception as exc:  # noqa: BLE001
                         out["ollama_generation"] = {"ok": False, "erreur": str(exc)[:200]}

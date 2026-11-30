@@ -72,6 +72,15 @@ la mention « Co-Authored-By: Claude » retirée ; arbres de fichiers inchangés
 d'origine conservé dans la branche `backup/pre-identity-rewrite-20261129`. Publication par
 `--force-with-lease` sur l'empreinte attendue. Futurs commits : `scripts\sync.ps1 identity`.
 
+## ADR-017 — iGPU Intel Arc activé pour Ollama sur le HP [acceptée, à surveiller]
+**Constat (2026-11-30, Ollama 0.40.19).** Vulkan est actif par défaut mais Ollama écarte l'iGPU
+(« dropping integrated GPU; to enable, set OLLAMA_IGPU_ENABLE=1 »). Avec `OLLAMA_IGPU_ENABLE=1`
+(variable utilisateur), `ollama ps` affiche `100% GPU`. Mesures (même prompt, 3 essais) : qwen3:8b
+10,1 → 12,7 tok/s (+26 %), qwen3:30b-a3b 21,0 → 21,4 tok/s (≈), chargement à froid ~2× plus lent.
+**Décision.** Conserver l'iGPU : gain sur le 8b, neutre sur le 30b, CPU libéré pour Docker/PostgreSQL.
+**Conséquences.** La documentation Ollama qualifie l'iGPU d'instable en configuration mixte iGPU+dGPU
+(absente ici). Retour arrière : supprimer la variable utilisateur puis redémarrer Ollama.
+
 ## ADR-016 — Démarrage automatique par tâche planifiée à l'ouverture de session [acceptée]
 Docker Desktop exige une session utilisateur ; un service Windows ne garantirait donc rien de
 plus. La tâche `\AIORG\Autostart` lance Ollama, Docker Desktop et la pile ; les conteneurs ont
