@@ -84,6 +84,7 @@ class MessageType(str, Enum):
     VERIFY = "verify"            # demande de vérification indépendante
     VERIFICATION = "verification"  # résultat de vérification
     CORRECTION = "correction"    # correction de conclusion
+    CORRECTION_REQUEST = "correction_request"  # Manager -> auteur : objection du vérificateur
     DECISION = "decision"        # arbitrage du Manager
     REPORT = "report"            # rapport final
     ACTION_PROPOSAL = "action_proposal"
@@ -240,6 +241,20 @@ class SecondConsultation(BaseModel):
     question: str
 
 
+class VerificationDisposition(BaseModel):
+    """Prise de position du Manager sur un constat du vérificateur."""
+
+    claim_id: str
+    decision: Literal["accepted", "corrected", "rejected", "uncertain"] = "uncertain"
+    justification: str = ""
+
+    @field_validator("decision", mode="before")
+    @classmethod
+    def _norm(cls, v: Any) -> str:
+        v = str(v or "").strip().lower()
+        return v if v in ("accepted", "corrected", "rejected", "uncertain") else "uncertain"
+
+
 class Synthesis(BaseModel):
     summary: str = ""
     consolidated_findings: list[str] = Field(default_factory=list)
@@ -249,6 +264,7 @@ class Synthesis(BaseModel):
     uncertainties: list[str] = Field(default_factory=list)
     confidence: float = 0.5
     second_consultation: list[SecondConsultation] = Field(default_factory=list)
+    verification_disposition: list[VerificationDisposition] = Field(default_factory=list)
 
     @field_validator("confidence", mode="before")
     @classmethod
@@ -275,11 +291,80 @@ SYNTHESIS_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
+        "verification_disposition": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "claim_id": {"type": "string"},
+                    "decision": {"type": "string", "enum": ["accepted", "corrected", "rejected", "uncertain"]},
+                    "justification": {"type": "string"},
+                },
+                "required": ["claim_id", "decision", "justification"],
+                "additionalProperties": False,
+            },
+        },
     },
     "required": [
         "summary", "consolidated_findings", "contradictions", "arbitration",
         "recommendations", "uncertainties", "confidence", "second_consultation",
+        "verification_disposition",
     ],
+    "additionalProperties": False,
+}
+
+
+# --------------------------------------------------------------------------
+# Vérification indépendante
+# --------------------------------------------------------------------------
+CLAIM_STATUSES = ("verified", "contested", "incorrect", "unverifiable")
+CLAIM_KINDS = ("fact", "assumption", "recommendation")
+
+VERIFICATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "status": {"type": "string", "enum": list(CLAIM_STATUSES)},
+                    "kind": {"type": "string", "enum": list(CLAIM_KINDS)},
+                    "evidence": {"type": "string"},
+                    "correction": {"type": "string"},
+                },
+                "required": ["id", "status", "kind", "evidence", "correction"],
+                "additionalProperties": False,
+            },
+        },
+        "contradictions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"claims": {"type": "array", "items": {"type": "string"}},
+                               "explanation": {"type": "string"}},
+                "required": ["claims", "explanation"],
+                "additionalProperties": False,
+            },
+        },
+        "unverified_assumptions": {"type": "array", "items": {"type": "string"}},
+        "missing_information": {"type": "array", "items": {"type": "string"}},
+        "correction_requests": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"analyst": {"type": "string"}, "claim_id": {"type": "string"},
+                               "request": {"type": "string"}},
+                "required": ["analyst", "claim_id", "request"],
+                "additionalProperties": False,
+            },
+        },
+        "confidence": {"type": "number"},
+    },
+    "required": ["summary", "claims", "contradictions", "unverified_assumptions", "missing_information",
+                 "correction_requests", "confidence"],
     "additionalProperties": False,
 }
 

@@ -4,15 +4,17 @@
 
 | Type | Émetteur → destinataire | Sens |
 |---|---|---|
-| `decision` | manager → broadcast | plan retenu (mode, spécialistes) |
+| `decision` | manager → broadcast / owner | plan retenu ; corrections demandées après vérification ; prise de position sur le rapport de vérification |
 | `task` | manager → spécialiste | sous-tâche |
 | `response` | spécialiste → manager | analyse structurée (tour 0) |
 | `question` | agent → agent | demande de précision |
 | `answer` | agent → agent | réponse (sans nouvelle question : profondeur 1) |
-| `correction` | agent → manager | position révisée après réponses |
+| `correction` | agent → manager | position révisée après réponses, ou après une objection du vérificateur (`in_reply_to` = `correction_request`) |
 | `review` | agent → manager | position lors d'un tour de débat |
 | `challenge` | agent → agent | contestation argumentée (`minor`/`major`) |
-| `verify` / `verification` | manager ↔ agent | vérification indépendante |
+| `verify` | manager → verifier | affirmations anonymisées à vérifier (tour 1, revérification tour 2) |
+| `verification` | verifier → manager | rapport : verdict par affirmation, preuves, contradictions, manques, garde-fous |
+| `correction_request` | manager → spécialiste | objections du vérificateur transmises à l'auteur |
 | `action_proposal` | agent → manager | action + verdict de la passerelle |
 | `report` | manager → owner | synthèse finale |
 | `system` | — | événements |
@@ -42,6 +44,10 @@ Consultation : `GET /missions/{id}/messages` (ordre chronologique garanti).
 - **Débat** : si mode `debate`, ou contestations au tour 0, ou écart de confiance
   > `confidence_spread_threshold` (0,4). Au plus `max_rounds` (3) tours ; arrêt dès
   qu'un tour ne produit aucune contestation.
+- **Vérification indépendante** : après les réponses (et le débat), avant la synthèse, pour les
+  modes listés dans `verification.modes` ; affirmations incorrectes/contestées renvoyées à leur
+  auteur (≤ `max_corrections`), puis un tour de revérification. Voir
+  [VERIFICATION.md](VERIFICATION.md).
 - **Seconde consultation** : demandée par la synthèse si une information manquante est
   décisive ; au plus une, sur 2 agents.
 

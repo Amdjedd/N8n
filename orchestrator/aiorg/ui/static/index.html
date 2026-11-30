@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AIORG · Workflow global</title>
+  <link rel="icon" href="/ui/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/ui/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◆</span>
+      <div>
+        <div class="brand-title">AI Agent Infrastructure</div>
+        <div class="brand-sub">Workflow global · supervision</div>
+      </div>
+    </div>
+    <div class="chips" id="chips" aria-live="polite"></div>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Rechercher un bloc…" aria-label="Rechercher un bloc">
+      <label class="field">Mission
+        <select id="mission" aria-label="Mission suivie"><option value="">— aucune —</option></select>
+      </label>
+      <label class="toggle" title="Suivre la mission la plus récente en direct">
+        <input type="checkbox" id="live" checked> Direct
+      </label>
+      <button id="zoomOut" title="Zoom arrière (-)" aria-label="Zoom arrière">−</button>
+      <button id="zoomIn" title="Zoom avant (+)" aria-label="Zoom avant">+</button>
+      <button id="fit" title="Ajuster à l'écran (0)">Ajuster</button>
+      <button id="theme" title="Thème clair / sombre" aria-label="Changer de thème">◐</button>
+      <button id="logout" title="Oublier le jeton de cet onglet">Déconnexion</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="canvas-wrap" id="canvasWrap" aria-label="Workflow global">
+      <svg id="canvas" role="img" aria-label="Graphe de l'infrastructure">
+        <defs id="defs"></defs>
+        <g id="viewport">
+          <g id="zones"></g>
+          <g id="edges"></g>
+          <g id="dynEdges"></g>
+          <g id="edgeLabels"></g>
+          <g id="nodes"></g>
+        </g>
+      </svg>
+      <div class="legend" id="legend"></div>
+      <div class="minimap" id="minimapWrap"><svg id="minimap" aria-label="Mini-carte"></svg></div>
+      <div class="banner" id="banner" hidden></div>
+    </section>
+
+    <aside class="panel" id="panel" aria-label="Détails">
+      <div class="panel-head">
+        <h2 id="panelTitle">Détails</h2>
+        <button id="panelClose" aria-label="Fermer le panneau">×</button>
+      </div>
+      <div class="panel-body" id="panelBody">
+        <p class="muted">Cliquez sur un bloc ou une connexion pour afficher son rôle, le code
+          correspondant, son état réel et son activité dans la mission sélectionnée.</p>
+      </div>
+    </aside>
+
+    <section class="timeline" id="timeline" aria-label="Exécution de la mission">
+      <div class="timeline-head">
+        <div id="missionInfo" class="mission-info">Aucune mission sélectionnée.</div>
+        <div class="player">
+          <button id="first" title="Début" aria-label="Début">⏮</button>
+          <button id="prev" title="Événement précédent" aria-label="Précédent">◀</button>
+          <button id="play" title="Rejouer la mission" aria-label="Rejouer">▶</button>
+          <button id="next" title="Événement suivant" aria-label="Suivant">▶▶</button>
+          <button id="last" title="Fin (direct)" aria-label="Fin">⏭</button>
+          <span id="cursorInfo" class="muted"></span>
+        </div>
+      </div>
+      <ol class="events" id="events"></ol>
+    </section>
+  </main>
+
+  <div class="login" id="login" hidden>
+    <form class="login-box" id="loginForm">
+      <h1>Console de supervision</h1>
+      <p>Jeton d'API de l'orchestrateur (<code>AIORG_API_TOKEN</code> du fichier <code>.env</code>).
+        Il reste dans cet onglet uniquement (sessionStorage) et n'est jamais envoyé ailleurs qu'à
+        l'orchestrateur local.</p>
+      <input id="token" type="password" autocomplete="off" placeholder="Jeton" aria-label="Jeton" required>
+      <button type="submit">Se connecter</button>
+      <p class="error" id="loginError" hidden></p>
+    </form>
+  </div>
+  <script src="/ui/static/app.js"></script>
+</body>
+</html>

@@ -250,6 +250,22 @@ function Get-ApiHeaders {
     return @{ Authorization = "Bearer $($envMap['AIORG_API_TOKEN'])" }
 }
 
+function Send-SupervisionHeartbeat {
+    <#
+      Signal « au mieux » vers la console de supervision (POST /supervision/heartbeat) :
+      composant backup | restore_test, résultat, détail court. Ne lève jamais d'exception
+      et ne bloque jamais une sauvegarde (orchestrateur arrêté = signal simplement perdu).
+    #>
+    param([ValidateSet('backup','restore_test')][string]$Component, [bool]$Ok, [string]$Detail = '')
+    try {
+        if ($Detail.Length -gt 480) { $Detail = $Detail.Substring(0, 480) }
+        $body = @{ component = $Component; ok = $Ok; detail = $Detail } | ConvertTo-Json -Compress
+        Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8800/supervision/heartbeat' -Headers (Get-ApiHeaders) `
+            -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 5 | Out-Null
+        return $true
+    } catch { return $false }
+}
+
 # ---------------------------------------------------------------- rapport
 function Save-CheckReport {
     param([string]$Title, [string]$FileName, [string[]]$Extra = @())

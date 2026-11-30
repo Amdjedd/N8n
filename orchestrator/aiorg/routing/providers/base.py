@@ -25,6 +25,7 @@ class LLMRequest:
     effort: str | None = None
     temperature: float = 0.2
     meta: dict[str, Any] = field(default_factory=dict)
+    num_ctx: int | None = None  # fenêtre de contexte demandée (Ollama) ; None = valeur du fournisseur
 
     def prompt_chars(self) -> int:
         return len(self.system) + sum(len(m.get("content", "")) for m in self.messages)

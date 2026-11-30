@@ -72,6 +72,11 @@ la mention « Co-Authored-By: Claude » retirée ; arbres de fichiers inchangés
 d'origine conservé dans la branche `backup/pre-identity-rewrite-20261129`. Publication par
 `--force-with-lease` sur l'empreinte attendue. Futurs commits : `scripts\sync.ps1 identity`.
 
+## ADR-016 — Démarrage automatique par tâche planifiée à l'ouverture de session [acceptée]
+Docker Desktop exige une session utilisateur ; un service Windows ne garantirait donc rien de
+plus. La tâche `\AIORG\Autostart` lance Ollama, Docker Desktop et la pile ; les conteneurs ont
+`restart: unless-stopped` et des healthchecks.
+
 ## ADR-017 — iGPU Intel Arc activé pour Ollama sur le HP [acceptée, à surveiller]
 **Constat (2026-11-30, Ollama 0.40.19).** Vulkan est actif par défaut mais Ollama écarte l'iGPU
 (« dropping integrated GPU; to enable, set OLLAMA_IGPU_ENABLE=1 »). Avec `OLLAMA_IGPU_ENABLE=1`
@@ -81,7 +86,38 @@ d'origine conservé dans la branche `backup/pre-identity-rewrite-20261129`. Publ
 **Conséquences.** La documentation Ollama qualifie l'iGPU d'instable en configuration mixte iGPU+dGPU
 (absente ici). Retour arrière : supprimer la variable utilisateur puis redémarrer Ollama.
 
-## ADR-016 — Démarrage automatique par tâche planifiée à l'ouverture de session [acceptée]
-Docker Desktop exige une session utilisateur ; un service Windows ne garantirait donc rien de
-plus. La tâche `\AIORG\Autostart` lance Ollama, Docker Desktop et la pile ; les conteneurs ont
-`restart: unless-stopped` et des healthchecks.
+## ADR-018 — Vérification indépendante avant la synthèse du Manager [acceptée]
+**Contexte.** `ConsultationEngine.verify` existait sans être appelée ; sur le HP, `qwen3:8b` a
+inventé des faits (ports Wazuh) qu'un débat entre agents du même modèle ne corrige pas forcément.
+**Décision.** Étape obligatoire entre les réponses (et le débat) et la synthèse : agent système
+`verifier` (profil `verification`), contexte isolé (demande + affirmations atomiques, sans plan,
+synthèse, confiances ni historique), auteurs anonymisés, référentiel limité à la mémoire validée,
+verdict par affirmation avec preuve exigée ; garde-fous déterministes ; corrections renvoyées aux
+auteurs puis revérification (bornées) ; rapport en entrée obligatoire de la synthèse, prise de
+position du Manager par affirmation, garde-fou final (incertitudes, plafond de confiance).
+**Alternatives écartées.** Second appel du Manager (« auto-relecture ») : mêmes biais et même
+contexte. Vote majoritaire des spécialistes : l'accord n'est pas une preuve. Vérificateur choisi
+parmi les spécialistes : contexte et rôle contaminés par le débat.
+**Conséquences.** +1 à +5 appels modèle par mission. Permissions du vérificateur figées à
+`memory.read` (`ANALYSIS_ONLY`, même pour le propriétaire). Indépendance de modèle non atteinte
+localement (une seule famille installée) : affichée dans chaque rapport ; paramètre
+`model_diversity` et profil `verification` prêts pour un autre modèle ou Claude.
+**Révision (même jour, après missions réelles).** Le vérificateur s'est trompé sur un fait que
+l'auteur avait juste, et l'auteur a cédé : une objection ne doit jamais être imposée sans
+confirmation. Ajout d'un arbitrage aveugle des verdicts « incorrecte » (A/B, ordre aléatoire),
+d'une consigne anti-complaisance pour les auteurs (réfutation possible) et de l'arbitrage
+obligatoire du Manager pour toute position modifiée. Coût : +1 appel si une objection existe.
+
+## ADR-019 — Console graphique du workflow global sans dépendance externe [acceptée]
+**Contexte.** Besoin d'une vue unique, interactive et fidèle de toute l'infrastructure, avec suivi
+des exécutions réelles. React Flow était envisagé.
+**Décision.** Moteur de graphe SVG en JavaScript natif servi par l'orchestrateur (`/ui`), topologie
+déclarée en Python avec références de code vérifiées par les tests, statuts issus de sondes réelles,
+trace reconstruite depuis la base (messages, usage, approbations, audit).
+**Justification.** React Flow exige React et une chaîne de build (Node absent du HP) ou un CDN au
+chargement : dépendance de chaîne d'approvisionnement et fonctionnement hors ligne perdu pour une
+console de sécurité. Le besoin (≈ 70 blocs positionnés, zoom/déplacement, mini-carte, panneaux,
+animations) tient en ~600 lignes auditées, avec une CSP stricte.
+**Conséquences.** Mise en page manuelle des blocs (coordonnées dans `topology.py`) ; pas
+d'édition du graphe ; mise à jour par interrogation (3–15 s). Réévaluer React Flow si l'édition
+interactive devient un besoin.

@@ -118,12 +118,35 @@ class MockProvider:
             "actions": [], "references": [],
         }
 
+    @staticmethod
+    def claims_in(req: LLMRequest) -> list[tuple[str, str, str]]:
+        """(id, analyste, texte) des affirmations présentes dans une demande de vérification."""
+        content = req.messages[0]["content"] if req.messages else ""
+        return re.findall(r"^(C\d+) \[(Analyste \w+|[\w\-]+)[^\]]*\] (.*)$", content, re.M)
+
     def _verify(self, req: LLMRequest) -> dict:
+        claims = self.claims_in(req)
         return {
-            "position": "Vérification indépendante : affirmation plausible, preuve à collecter.",
-            "analysis": "Vérification simulée.", "confidence": 0.65, "findings": [],
-            "questions": [], "challenges": [], "agreements": [], "actions": [], "references": [],
+            "summary": f"Vérification simulée : {len(claims)} affirmation(s) examinée(s), aucune anomalie.",
+            "claims": [{"id": cid, "status": "verified", "kind": "fact",
+                        "evidence": "Simulation : cohérent avec les références citées (mode mock).",
+                        "correction": ""} for cid, _, _ in claims],
+            "contradictions": [], "unverified_assumptions": [], "missing_information": [],
+            "correction_requests": [], "confidence": 0.7,
         }
+
+    def _arbitrate(self, req: LLMRequest) -> dict:
+        """Par défaut : confirme l'objection du vérificateur (version opposée à l'originale)."""
+        orig = req.meta.get("original", {})
+        return {"items": [{"id": x, "choice": "B" if o == "A" else "A",
+                           "evidence": "Simulation : la correction proposée est exacte."} for x, o in orig.items()]}
+
+    def _correct(self, req: LLMRequest) -> dict:
+        r = self._respond(req)
+        r["questions"] = []
+        r["position"] += " (corrigée après vérification indépendante)"
+        r["findings"] = [f + " (corrigé)" for f in r["findings"]]
+        return r
 
     def _synthesize(self, req: LLMRequest) -> dict:
         parts = req.meta.get("participants", [])
@@ -138,6 +161,9 @@ class MockProvider:
             "uncertainties": ["Résultats simulés (mode mock)"],
             "confidence": 0.75,
             "second_consultation": [],
+            "verification_disposition": [{"claim_id": cid, "decision": "accepted",
+                                          "justification": "Verdict du vérificateur retenu (simulation)."}
+                                         for cid in req.meta.get("unverified_claims", [])],
         }
 
     def _create_agent(self, req: LLMRequest) -> dict:

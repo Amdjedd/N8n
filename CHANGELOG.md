@@ -2,6 +2,64 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnement sémantique.
 
+## [0.3.0] — 2026-11-30 — vérification indépendante et workflow global
+
+### Ajouté
+- **Vérification indépendante** intégrée au cycle du Manager (ADR-018,
+  `documentation/VERIFICATION.md`) : après les réponses et le débat, avant la synthèse.
+  - Agent système `verifier` (`agents/verification/verifier.yaml`, profil `verification`) :
+    contexte isolé, auteurs anonymisés (identifiants et noms masqués dans le texte), référentiel
+    limité à la mémoire collective validée, verdict par affirmation (vérifiée / contestée /
+    incorrecte / non vérifiable ; fait / hypothèse / recommandation), contradictions, hypothèses
+    non vérifiées, informations manquantes.
+  - Garde-fous déterministes : « vérifiée » sans preuve rétrogradée, affirmations non examinées,
+    « incorrecte » sans correction ; retour systématique à l'auteur.
+  - Corrections demandées aux auteurs (`correction_request` → `correction`), revérification d'un
+    tour, délai (`timeout_s`) et échec traités sans masquer l'absence de vérification.
+  - Synthèse : rapport en entrée obligatoire, `verification_disposition` (accepted / corrected /
+    rejected / uncertain), garde-fou final (incertitudes, désaccords visibles, plafond de confiance).
+  - Rapport de mission : section « 4. Vérification indépendante » rendue depuis le rapport du
+    vérificateur ; audit `verification.completed` ; `missions.result.verification`.
+  - Routeur : préférence de diversité de modèle (`prefer_not`, `model_diversity`).
+- **Console de supervision** `http://127.0.0.1:8800/ui` (ADR-019, `documentation/WORKFLOW.md`) :
+  un seul grand workflow global (≈ 70 blocs, 9 domaines A–I), statuts issus de sondes réelles,
+  agents du registre, embranchements conditionnels, boucles de correction, circuit d'approbation,
+  erreurs ; zoom, déplacement, mini-carte, recherche, panneau de détails (code réel, sous-processus,
+  connexions, activité) ; trace d'exécution relue depuis la base (qui reçoit quoi, quel modèle,
+  dialogues entre agents, vérification, corrections, approbations, fin) en direct ou rejouée.
+  Sans dépendance externe, CSP stricte, lecture seule, jeton Bearer.
+- `POST /supervision/heartbeat` ; `backup.ps1` et `verify-backup.ps1 -RestoreTest` y signalent
+  leur résultat (au mieux, sans jamais bloquer une sauvegarde). `scripts\ui.ps1 -CopyToken`.
+- Tests : 35 nouveaux (vérification, arbitrage, console, diversité de modèle) — 137 réussis, suite
+  complète exécutée contre PostgreSQL + pgvector jetable.
+
+### Corrigé (révélé par la mission réelle M505ff9bb39b4 sur le HP)
+- Revérification en échec : sortie du vérificateur tronquée à 6 000 tokens (réflexion qwen3).
+  Profil `verification` à 12 000 tokens, contexte Ollama dédié (`verification.num_ctx` 16 384,
+  `LLMRequest.num_ctx`), récupération des verdicts complets d'une sortie tronquée, troncature signalée.
+- Historique du tour 1 modifié par un échec du tour 2 (objets partagés) : copies indépendantes.
+- Échec de revérification invisible dans la synthèse : incertitude ajoutée, confiance ≤ 0,75.
+- Réponses partiellement en anglais : consigne de langue française dans les protocoles des
+  spécialistes et du vérificateur.
+- Références précises (section, contrôle, révision) citées de mémoire comme preuve : marquées
+  « non vérifiée » sauf présence dans le référentiel validé.
+
+### Corrigé (révélé par la mission réelle M6957e920cf77 : la vérification avait imposé une erreur)
+- **Arbitrage aveugle** (`blind_arbitration`) : tout verdict « incorrecte » est réexaminé par un
+  second appel (versions A/B, ordre aléatoire, origine masquée) avant toute correction ; une objection
+  non confirmée n'est jamais imposée à l'auteur.
+- Demande de correction : l'auteur est averti que le vérificateur peut se tromper, maintient sa
+  position si elle est exacte et peut réfuter l'objection (`rebuttal`).
+- Raccourci « single » supprimé dès qu'une position change après objection : le Manager arbitre
+  entre version d'origine et version révisée.
+- Ordre des affirmations consolidées rendu déterministe (dépendait de l'ordre d'un ensemble).
+
+### Modifié
+- Registre : `SYSTEM_AGENTS` (Manager, vérificateur) exclus des spécialistes planifiables et de
+  `/consult`/`/debate` ; `ANALYSIS_ONLY` (vérificateur) : aucune permission élevée possible ;
+  agents système non désactivables ni supprimables.
+- `SpecialistAgent.verify` (jamais appelé) remplacé par `SpecialistAgent.correct`.
+
 ## [0.2.1] — 2026-11-30 — première installation réelle sur le HP
 
 ### Corrigé (défauts invisibles dans le cloud, révélés sous Windows / services réels)

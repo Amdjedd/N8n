@@ -184,6 +184,8 @@ foreach ($t in $targets) {
     if ($RestoreTest) {
         $rep = [ordered]@{ time = (Get-Date).ToString('o'); archive = $res.Archive; ok = $res.Ok; problems = $res.Problems; restore = $res.Restore }
         Write-Utf8NoBom -Path (Join-Path (Join-Path $cfg.Root 'logs') 'last-restore-test.json') -Text ($rep | ConvertTo-Json -Depth 5)
+        $det = $(if ($res.Ok) { "$($res.Archive) · $(($res.Restore.counts | ConvertTo-Json -Compress))" } else { "$($res.Archive) : $($res.Problems -join ' | ')" })
+        Send-SupervisionHeartbeat -Component restore_test -Ok ([bool]$res.Ok) -Detail $det | Out-Null
     }
 }
 if ($failed -gt 0) {

@@ -57,10 +57,14 @@ Demande (Telegram/API/MCP/n8n)
                    3. resolve_questions()  QUESTION → ANSWER → CORRECTION (profondeur 1)
                    4. debate()         si mode debate, contestations, ou écart de confiance > 0,4
                                        REVIEW + CHALLENGE par tour, arrêt si aucune contestation
-                   5. synthesize()     contradictions + ARBITRAGE (repli déterministe sans modèle)
-                   6. seconde consultation ciblée (au plus une) → re-synthèse
-                   7. submit_actions() ApprovalGate : auto | required (Telegram ✅/❌) | deny
-                   8. rapport Markdown → mémoire collective (non validée) → notification
+                   5. verify_and_correct()  VÉRIFICATION INDÉPENDANTE (agent `verifier`, contexte isolé,
+                                       auteurs anonymisés) VERIFY → VERIFICATION ; CORRECTION_REQUEST →
+                                       CORRECTION ; revérification (1 tour) — documentation/VERIFICATION.md
+                   6. synthesize()     rapport de vérification OBLIGATOIRE + prise de position + arbitrage
+                                       (repli déterministe sans modèle) ; apply_verification_guard()
+                   7. seconde consultation ciblée (au plus une) → re-synthèse
+                   8. submit_actions() ApprovalGate : auto | required (Telegram ✅/❌) | deny
+                   9. rapport Markdown → mémoire collective (non validée) → notification
 ```
 
 Toute limite atteinte (`BudgetExceeded`) clôt la mission en **rapport partiel**
@@ -74,7 +78,7 @@ Enveloppe persistée (table `messages`) : `id` ordonné dans le temps,
 `payload` (sortie structurée), `in_reply_to`, `model`, `tokens_in/out`, `cost_usd`.
 
 Types : `task`, `response`, `question`, `answer`, `challenge`, `review`,
-`verify`, `verification`, `correction`, `decision`, `report`,
+`verify`, `verification`, `correction_request`, `correction`, `decision`, `report`,
 `action_proposal`, `system`. Détails : [documentation/PROTOCOL.md](documentation/PROTOCOL.md).
 
 Chaque spécialiste répond par un objet JSON validé (`AgentResponse`) :
@@ -145,6 +149,8 @@ l'orchestrateur et n8n (`infrastructure/database/init/01-init.sh`).
 - **MCP** (stdio) : `python -m aiorg mcp` — état, agents, missions ; **sans** outil
   d'approbation.
 - **CLI** : `python -m aiorg …`.
+- **Console de supervision** (`127.0.0.1:8800/ui`, Bearer) : grand workflow global interactif,
+  statuts réels, trace d'exécution des missions — [documentation/WORKFLOW.md](documentation/WORKFLOW.md).
 
 ## 9. Choix et comparaison des technologies
 

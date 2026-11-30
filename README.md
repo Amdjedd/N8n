@@ -19,6 +19,7 @@ traçabilité complète.
 | Domaine | Implémentation |
 |---|---|
 | Manager | planification (explicite → LLM → heuristique), délégation, synthèse, arbitrage, seconde consultation |
+| Vérification indépendante | agent `verifier` à contexte isolé et auteurs anonymisés, verdict par affirmation, corrections demandées aux auteurs, revérification, rapport obligatoire pour le Manager ([VERIFICATION.md](documentation/VERIFICATION.md)) |
 | Communication | bus de messages typés persistés : tâche, réponse, question/réponse inter-agents, contestation, revue, vérification, correction, décision, rapport |
 | Débats | tours bornés, arrêt à convergence (plus de contestation), détection d'écart de confiance |
 | Limites | tours, messages, appels, tokens, coût par mission, durée, plafond de dépenses journalier |
@@ -27,7 +28,7 @@ traçabilité complète.
 | Routage IA | profils → chaîne de secours Ollama/Claude, escalade par complexité, `local_only`, circuit breaker |
 | Approbation | politique YAML, périmètre lab, motifs destructeurs, codes de confirmation, expiration, exécuteur dry-run ou n8n signé HMAC |
 | Sécurité | permissions par agent (jamais auto-élevées), audit chaîné SHA-256, arrêt d'urgence, secrets hors Git |
-| Interfaces | Telegram (langage naturel FR + commandes), API REST, CLI, serveur MCP |
+| Interfaces | Telegram (langage naturel FR + commandes), API REST, CLI, serveur MCP, console graphique du workflow global ([WORKFLOW.md](documentation/WORKFLOW.md)) |
 | Automatisations | n8n : exécuteur d'actions approuvées, alerte Wazuh → mission SOC locale, briefing, surveillance |
 
 ## Démarrage rapide (HP Windows 11)
@@ -74,7 +75,7 @@ Approuve cette action        (ou bouton ✅ sous la demande)
 ├── agents/                   Manager, spécialistes (YAML), catalog.yaml, templates/
 ├── orchestrator/             paquet Python aiorg + tests + Dockerfile
 │   └── aiorg/
-│       ├── manager/          Manager, consultation & débat, rapport
+│       ├── manager/          Manager, consultation & débat, vérification indépendante, rapport
 │       ├── communication/    bus de messages
 │       ├── routing/          routeur + fournisseurs Ollama / Claude / mock
 │       ├── approval/         permissions, politique, file d'approbation, exécuteurs
@@ -82,11 +83,12 @@ Approuve cette action        (ou bouton ✅ sous la demande)
 │       ├── registry/         registre dynamique, fabrique de spécialistes
 │       ├── agents/           runtime des spécialistes
 │       ├── integrations/     telegram/, mcp/
+│       ├── ui/               console de supervision (workflow global, trace)
 │       └── api/              API REST FastAPI
 ├── infrastructure/           docker/ (compose), database/ (init), n8n/, monitoring/
 ├── workflows/                workflows n8n (approval/, agents/, manager/)
 ├── scripts/                  install, update, start, stop, backup, restore, diagnose (.ps1)
-└── documentation/            INSTALL_HP, TELEGRAM, AGENTS, PROTOCOL, MODELS, N8N, OPERATIONS
+└── documentation/            INSTALL_HP, TELEGRAM, AGENTS, PROTOCOL, VERIFICATION, WORKFLOW, MODELS, N8N, OPERATIONS
 ```
 
 ## Commandes d'exploitation
@@ -98,6 +100,7 @@ Approuve cette action        (ou bouton ✅ sous la demande)
 | Mettre à jour depuis GitHub | `scripts\update.ps1` |
 | Sauvegarder / restaurer | `scripts\backup.ps1` · `scripts\restore.ps1 -Archive <zip>` |
 | Diagnostiquer | `scripts\diagnose.ps1 -SelfTest` |
+| Console graphique | `scripts\ui.ps1 -CopyToken` → `http://127.0.0.1:8800/ui` |
 | Tests | `docker compose ... exec orchestrator python -m aiorg selftest --live` |
 
 ## Licence

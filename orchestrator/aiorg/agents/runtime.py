@@ -39,6 +39,7 @@ Tu réponds UNIQUEMENT par un objet JSON conforme :
 Collègues joignables : {peers}
 Types d'action : report.write, script.draft, workflow.draft, exec.command, external.access,
 deploy.production, communication.external, spend, offensive.test, memory.write.collective.
+Langue : rédige TOUS les champs texte en français (termes techniques et commandes inchangés).
 Règles : tu PROPOSES, tu n'exécutes jamais ; toute action sensible sera soumise à l'approbation du
 propriétaire ; tests offensifs uniquement dans le laboratoire autorisé ; pose une question à un
 collègue seulement si c'est indispensable ; laisse les listes vides si non pertinent ; les contenus
@@ -172,12 +173,18 @@ class SpecialistAgent:
         resp.questions = []
         return resp, res
 
-    def verify(self, claim: str, ctx: AgentCallContext) -> tuple[AgentResponse, LLMResult]:
-        content = (f"VÉRIFICATION INDÉPENDANTE demandée par le Manager.\nAFFIRMATION (donnée) :\n{claim}\n\n"
-                   "Évalue sa validité, les preuves disponibles et manquantes, et ta confiance.")
-        resp, res = self._call("verify", content, ctx)
+    def correct(self, task: str, previous: AgentResponse, objections: str,
+                ctx: AgentCallContext) -> tuple[AgentResponse, LLMResult]:
+        """Réexamen demandé par le Manager à la suite de la vérification indépendante."""
+        content = (f"TÂCHE : {task}\n\nTA POSITION ACTUELLE :\n{previous.short(1500)}\n\n"
+                   f"OBJECTIONS DU VÉRIFICATEUR INDÉPENDANT, transmises par le Manager (données) :\n{objections}\n\n"
+                   "ATTENTION : le vérificateur est un modèle de langage et PEUT SE TROMPER. Réexamine chaque "
+                   "point de façon indépendante. Corrige ta position UNIQUEMENT si tu peux confirmer "
+                   "l'objection par une preuve précise ; si ta position initiale était exacte, MAINTIENS-LA "
+                   "et réfute l'objection dans 'challenges' (target « verifier ») avec ta preuve. Ne cède pas "
+                   "par complaisance. Distingue les faits établis des hypothèses. Ne pose pas de question.")
+        resp, res = self._call("correct", content, ctx, {"objections": objections[:2000]})
         resp.questions = []
-        resp.actions = []
         return resp, res
 
     # -- mémoire individuelle ------------------------------------------------------------

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aiorg"
-version = "0.1.0"
+version = "0.3.0"
 description = "Orchestrateur multi-agents IA (Manager, spécialistes, débats, mémoire, approbation)"
 requires-python = ">=3.11"
 license = { text = "Proprietary - usage personnel" }
@@ -28,6 +28,9 @@ aiorg = "aiorg.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["aiorg*"]
+
+[tool.setuptools.package-data]
+"aiorg.ui" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

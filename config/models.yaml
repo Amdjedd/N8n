@@ -97,6 +97,23 @@ profiles:
       - ollama/qwen3:14b
       - ollama/qwen3:8b
 
+  # Vérificateur indépendant (agent `verifier`, ADR-018) : contrôle des
+  # conclusions avant la synthèse. Le modèle local le plus fiable d'abord
+  # (le 8b invente des faits : dernier recours). Pour une vérification par un
+  # modèle d'une AUTRE famille que les auteurs, placer ici un autre modèle
+  # (ex. Claude comme modèle de comparaison) via config/local/models.yaml.
+  verification:
+    # qwen3 « réfléchit » avant de répondre : 6 000 tokens ont tronqué un rapport de 9
+    # affirmations (mesure du 2026-11-30) ; contexte dédié : limits.yaml → verification.num_ctx
+    max_tokens: 12000
+    chain:
+      - ollama/qwen3:30b-a3b
+      - ollama/qwen3:14b
+      - ollama/gemma3:12b
+      - ollama/qwen3:8b
+      - ollama/llama3.1:8b
+      - claude/claude-opus-5-5
+
   # Manager : planification, synthèse, arbitrage
   manager:
     max_tokens: 8000

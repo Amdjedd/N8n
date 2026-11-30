@@ -72,7 +72,9 @@ class OllamaProvider:
             "stream": False,
             "keep_alive": self.keep_alive,
             "options": {
-                "num_ctx": self.num_ctx,
+                # jamais en dessous du réglage global ; plus grand si la requête l'exige
+                # (vérificateur : réflexion qwen3 + rapport JSON long)
+                "num_ctx": max(self.num_ctx, int(req.num_ctx or 0)),
                 "num_predict": req.max_tokens,
                 "temperature": req.temperature,
             },

@@ -1,6 +1,6 @@
 # État d'installation et d'avancement
 
-Dernière mise à jour : 2026-11-30 (v0.2.1, installation HP) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
+Dernière mise à jour : 2026-11-30 (v0.3.0 : vérification indépendante, workflow global) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
 Dépôt : `https://github.com/Amdjedd/N8n`
 
 ## Synthèse
@@ -23,6 +23,8 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Restauration en production | ✅ | ✅ donnée postérieure annulée, propriétaires et extension pgvector préservés | ❌ non testée (destructive) |
 | Persistance (restart, recréation, nouvelle image, arrêt du démon Docker) | ✅ | ✅ aucune perte (agents, missions, messages, mémoires, workflows n8n) | ✅ y compris redémarrage de Windows |
 | Identité Git | ✅ | ✅ 5 commits réattribués à Amdjedd (noreply), vérifié sur GitHub | — |
+| Vérification indépendante (v0.3.0) | ✅ | ✅ 30 tests (mock) | ✅ 3 missions réelles + sonde de détection (5/5) ; arbitrage aveugle validé en réel — voir ci-dessous |
+| Console du workflow global (v0.3.0) | ✅ | ✅ 7 tests + instance de test visualisée | ✅ API, statuts réels et trace réelle (36 événements, 0 incohérence) ; ⚠ page vue en production par le propriétaire uniquement |
 
 ## Validé dans l'environnement cloud (Linux, Docker 29)
 
@@ -41,7 +43,10 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 - Appel réel à l'API Anthropic (clé non configurée par choix du propriétaire).
 - Serveur MCP depuis Claude Code sur le HP ; exécution réelle via le workflow n8n (`AIORG_EXECUTOR=n8n`).
 - Restauration en production ; copie externe des sauvegardes (`AIORG_BACKUP_SECONDARY` vide).
-- Vérification indépendante : code présent mais jamais déclenchée par le Manager.
+- Vérification indépendante : indépendance de MODÈLE non atteinte (vérificateur et auteurs sur
+  `qwen3:30b-a3b`) ; références précises citées de mémoire non vérifiables (signalées).
+- Console graphique : affichage en production non vu par Claude (jeton de production réservé au
+  propriétaire) ; état d'activation des workflows n8n non lisible (API n8n non configurée).
 - PSScriptAnalyzer.
 
 ## Installation HP
@@ -77,4 +82,49 @@ Modèles : `qwen3:8b`, `qwen3:30b-a3b`, `nomic-embed-text` (mesures : `documenta
 | 13 | Redémarrage sans perte | ✅ | `compose restart`, `up -d --force-recreate`, redémarrage réel de Windows (Autostart = 0) |
 | 14 | Synchronisation GitHub | ✅ | `sync.ps1 push` de 6 commits réels, identité Amdjedd |
 | — | Claude | ⏸ | non configuré (décision du propriétaire, à faire plus tard) |
-| — | Vérification indépendante | ❌ | implémentée (`ConsultationEngine.verify`) mais jamais appelée par le Manager |
+| — | Vérification indépendante | ✅ | v0.3.0 : intégrée au cycle du Manager, validée sur missions réelles (section suivante) |
+
+### Évolution v0.3.0 — vérification indépendante et workflow global (2026-11-30)
+
+Sauvegarde préalable : `C:\AI-Backups\daily\aiorg-20261130-213649-pre-verification.zip` (vérifiée).
+Tests : 137 réussis, 0 ignoré (suite complète contre PostgreSQL 17 + pgvector jetable). Pile : 3 services `healthy`
+après reconstruction de l'orchestrateur (volumes, ports, variables inchangés) ; Telegram reconnecté.
+
+**Mission réelle M505ff9bb39b4** (consult, network-expert + cyber-expert, `local_only`, Ollama
+`qwen3:30b-a3b`, 11 appels, 55 165 tokens, 36,5 min) — ports Wazuh et règles de pare-feu :
+- réponses → débat (1 tour, convergence) → **vérification tour 1** (329 s) : 8 affirmations ;
+  ports 1514/1515 vérifiés ; « restriction par VLAN exigée par CIS/NIST » jugée **incorrecte**
+  (C3, C7) ou **contestée** (C1, C5) ;
+- le Manager renvoie les objections aux 2 auteurs (`correction_request`) → positions **révisées** ;
+- **revérification tour 2 en échec** : sortie tronquée à 6 000 tokens (réflexion qwen3) →
+  correctifs : budget 12 000 tokens, contexte 16 384 pour le vérificateur, récupération des verdicts
+  complets d'une sortie tronquée, échec de revérification signalé (incertitude, confiance ≤ 0,75),
+  historique du tour 1 protégé (bogue de références partagées corrigé) ;
+- seconde consultation déclenchée par le Manager (plages IP réelles inconnues), synthèse avec
+  prise de position (« corrected » pour C1, C3, C5, C7) ;
+- trace de la console : 36 événements, tous mappés sur des blocs et liens existants.
+
+**Sonde de détection** (vrai vérificateur, 181 s, après correctifs) : 5 affirmations dont 3
+piégées → 5/5 verdicts justes (12200-12202 et « SSH en TLS 1.3 » incorrects avec correction,
+IP du lab non vérifiable), contradiction entre analystes détectée, auteurs anonymisés dans le prompt.
+
+**Mission réelle M6957e920cf77** (single, cyber-expert, prémisse fausse « 12200/tcp, SSH en TLS 1.3 ») :
+**échec de conception révélé** — le spécialiste avait raison (1514 événements, 1515 enregistrement),
+le vérificateur l'a jugé « incorrect » (« enregistrement sur 1514 »), l'auteur a cédé, la
+revérification a validé la version fausse, verdict « conforme » 0,95 sans arbitrage du Manager
+(raccourci « single »). → **arbitrage aveugle** des objections, consigne anti-complaisance pour les
+auteurs, arbitrage obligatoire du Manager pour toute position modifiée.
+
+**Mission réelle Mbedb6c7e9134** (même demande, après correctifs, 6 appels, 16 min) : le
+vérificateur refait la même erreur ; **l'arbitrage aveugle la rejette 2/2** (aucune correction
+imposée) ; le Manager arbitre explicitement ; réponse finale juste (1514 + 1515, prémisse 12200
+rejetée), verdict « réserves ». Justification de l'arbitre partiellement inexacte (1514 qualifié de
+« syslog ») ; la synthèse cite encore une section NIST de mémoire.
+
+Validation finale : persistance (comptages identiques après recréation + redémarrage, audit intègre),
+`status.ps1` tout OK (tâches `Ready`), `diagnose.ps1 -SelfTest` SUCCES, sauvegarde + restauration
+isolée OK (signal reçu par la console), commandes du bot (`/health`, `/agents`, `/show`) OK.
+
+**Limites constatées** : les auteurs adoptent l'objection du vérificateur sans contre-examen ; le
+vérificateur et les auteurs citent des sections de normes de mémoire (désormais marquées « non
+vérifiée ») ; réponses partiellement en anglais avant la consigne de langue (corrigé, v0.3.0).

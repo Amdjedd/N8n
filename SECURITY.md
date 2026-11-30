@@ -20,6 +20,8 @@ contenir des données de lab/SOC), capacité d'action (via n8n), budget cloud.
 | Rejeu / falsification d'ordres d'exécution | appel direct du webhook n8n | HMAC-SHA256 + horodatage ±300 s, comparaison à temps constant ; callbacks signés et refusés si la demande n'est pas approuvée |
 | Déni de service économique | boucles de débat, appels excessifs | limites par mission (tours, messages, appels, tokens, coût, durée), plafond journalier, circuit breaker |
 | Tests offensifs hors autorisation | cible externe proposée par un agent | `lab_scope` explicite ; détection d'outils offensifs dans les commandes ; refus non approuvable |
+| Vérificateur détourné (injection dans les affirmations vérifiées) | contenu d'agent ou de journal visant le vérificateur | agent d'analyse uniquement : `memory.read` seul, **aucune permission élevée possible même pour le propriétaire** (`ANALYSIS_ONLY`, audité), ni consultation d'agents ni proposition d'action, sortie jamais transmise à la passerelle, aucun acteur `owner` ; garde-fous déterministes sur ses verdicts |
+| Console de supervision (`/ui`) | XSS via contenus de modèles, vol du jeton | lecture seule ; CSP stricte sans script en ligne ni CDN ; rendu `textContent` uniquement ; jeton Bearer en `sessionStorage` de l'onglet ; port `127.0.0.1` |
 
 ## 3. Secrets
 
@@ -54,8 +56,9 @@ configuration montée en lecture seule. PostgreSQL : rôles distincts par base,
 - Le compte Telegram est l'unique facteur d'authentification du canal mobile.
 - n8n peut lire les variables d'environnement depuis un nœud Code : un workflow
   malveillant importé pourrait lire le secret HMAC. Mitigation : revue des workflows.
-- Les modèles peuvent produire des analyses erronées : le rapport signale
-  confiances et incertitudes ; la décision reste humaine.
+- Les modèles peuvent produire des analyses erronées : la vérification indépendante
+  (ADR-018) en détecte une partie et le rapport signale verdicts, confiances et
+  incertitudes ; le vérificateur peut lui-même se tromper ; la décision reste humaine.
 - PSScriptAnalyzer n'a pas pu être exécuté dans l'environnement cloud
   (PSGallery inaccessible) ; la syntaxe a été validée par le parseur PowerShell.
 

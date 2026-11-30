@@ -5,20 +5,34 @@
 Installation, modèles, n8n, Telegram, sauvegardes, restauration isolée, tâches planifiées, démarrage
 après redémarrage de Windows : voir `INSTALLATION_STATUS.md` § Installation HP.
 
+## Fait le 2026-11-30 (v0.3.0)
+
+Vérification indépendante intégrée au cycle du Manager (ADR-018, `documentation/VERIFICATION.md`) ;
+console graphique du workflow global `http://127.0.0.1:8800/ui` (ADR-019, `documentation/WORKFLOW.md`).
+
 ## Immédiat
 
-1. **Claude** (décision du propriétaire, reportée) : écrire soi-même `ANTHROPIC_API_KEY` dans `.env`,
+1. **Diversité de modèle du vérificateur** (décision du propriétaire) : seuls des Qwen3 sont installés,
+   le vérificateur utilise le même modèle que les spécialistes. Option locale : `ollama pull gemma3:12b`
+   (~8 Go disque, RAM à mesurer) puis `model_diversity: prefer` dans `config\local\limits.yaml`
+   (section `verification`). Mesurer qualité et durée avant adoption.
+2. **Claude** (décision du propriétaire, reportée) : écrire soi-même `ANTHROPIC_API_KEY` dans `.env`,
    puis `scripts\stop.ps1; scripts\start.ps1` ; tester un appel bref, `/budget`, le plafond
-   `AIORG_DAILY_BUDGET_USD` et le repli local. Intérêt principal : synthèse/arbitrage du Manager
-   (le débat local à 3 dépasse 30 min sur ce poste).
-2. **Vérification indépendante** : `ConsultationEngine.verify` existe mais n'est jamais appelée par le
-   Manager (ni commande, ni test). Choisir le déclencheur (ex. confiance divergente, contradiction non
-   arbitrée) et le brancher dans `Manager.run_mission`, avec test.
-3. Adapter le périmètre lab : `config\local\policy.yaml` → `lab_scope` (réseaux réels du lab).
-4. Conserver `N8N_ENCRYPTION_KEY` dans un gestionnaire de mots de passe (si ce n'est pas fait).
-5. Mesurer un débat complet avec `max_seconds: 3600` (`config\local\limits.yaml`) et ajuster.
+   `AIORG_DAILY_BUDGET_USD` et le repli local. Usages : synthèse du Manager, modèle de comparaison
+   du vérificateur (profil `verification`).
+3. Ouvrir la console (`scripts\ui.ps1 -CopyToken`) sur une vraie mission ; après la prochaine
+   sauvegarde et le prochain test de restauration planifiés, les blocs correspondants doivent passer
+   de « inconnu » à « actif ».
+4. Adapter le périmètre lab : `config\local\policy.yaml` → `lab_scope` (réseaux réels du lab).
+5. Conserver `N8N_ENCRYPTION_KEY` dans un gestionnaire de mots de passe (si ce n'est pas fait).
+6. Mesurer un débat complet (désormais avec vérification) avec `max_seconds: 3600` et ajuster.
 
 ## Court terme
+
+- Vérification : revérifier aussi les réponses d'une seconde consultation ; commande `/verify <mission>`
+  (vérification à la demande) ; mesurer le taux de détection sur un jeu d'erreurs connues.
+- Console : état d'activation des workflows via l'API n8n (clé API n8n à créer par le propriétaire) ;
+  flux temps réel (SSE) au lieu de l'interrogation.
 
 - Tester le serveur MCP depuis Claude Code sur le HP (`claude mcp add aiorg -- docker exec -i aiorg-orchestrator-1 python -m aiorg mcp`).
 - Tester une restauration en production sur une archive récente (après sauvegarde `pre-restore`).
@@ -46,5 +60,6 @@ après redémarrage de Windows : voir `INSTALLATION_STATUS.md` § Installation H
 | Blocage | Cause | Action |
 |---|---|---|
 | Dépôt nommé `N8n` et non `ai-agent-infrastructure` | création de dépôt hors périmètre de la session cloud | migration optionnelle ci-dessus |
+| Vérificateur du même modèle que les auteurs | une seule famille de modèles locale | Immédiat §1 |
 | Test Claude réel | `ANTHROPIC_API_KEY` non renseignée (choix du propriétaire) | voir Immédiat §1 |
 | Missions locales lentes | ~2 min par appel modèle sur ce poste (CPU + iGPU partagé) | Claude pour le Manager, ou débats à 2 spécialistes |

@@ -23,7 +23,7 @@ from .approval.permissions import ALL_PERMISSIONS, ELEVATED, PermissionDenied
 from .approval.service import ApprovalError
 from .budget import MissionStopped
 from .models import Actor
-from .registry.registry import EDITABLE_FIELDS, RegistryError
+from .registry.registry import EDITABLE_FIELDS, SYSTEM_AGENTS, RegistryError
 from .utils.text import truncate
 
 log = logging.getLogger("aiorg.commands")
@@ -311,7 +311,7 @@ class CommandService:
             return Reply("Usage : /consult <agent> <question>")
         name, question = m.group(1), m.group(2).strip()
         spec = self.registry.get(name) or self.registry.resolve(name)
-        if not spec or spec.id == "manager":
+        if not spec or spec.id in SYSTEM_AGENTS:
             return Reply(f"Spécialiste introuvable : {name} (voir /agents)")
         if not question:
             question = f"Donne ton analyse d'expert ({spec.name}) sur l'état actuel des sujets en cours."
@@ -334,7 +334,7 @@ class CommandService:
             return Reply("Précisez le sujet : /debate 3 <sujet> ou /debate id1,id2 <sujet>")
         if ids:
             resolved = [(self.registry.get(i) or self.registry.resolve(i)) for i in ids]
-            agent_ids = [s.id for s in resolved if s and s.id != "manager"]
+            agent_ids = [s.id for s in resolved if s and s.id not in SYSTEM_AGENTS]
         else:
             count = max(2, min(count, self.manager.limits.max_specialists))
             agent_ids = [s.id for s in self.registry.find_by_text(topic, limit=count)]

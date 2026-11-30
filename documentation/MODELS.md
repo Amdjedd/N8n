@@ -62,6 +62,15 @@ Variables Ollama utiles (utilisateur Windows, puis redémarrer Ollama) :
 | `analysis` | `cyber-expert`, `network-expert` | qwen3:30b-a3b → qwen3:14b → gemma3:12b → qwen3:8b → llama3.1:8b → Claude |
 | `reasoning` | escalade (complexité élevée) | Claude Opus 5.5 (effort medium) → qwen3:30b-a3b → … |
 | `manager` | planification, synthèse | Claude Opus 5.5 (effort high) → qwen3:30b-a3b → … |
+| `verification` | vérificateur indépendant (`verifier`, ADR-018) | qwen3:30b-a3b → qwen3:14b → gemma3:12b → qwen3:8b → llama3.1:8b → Claude |
+
+**Vérificateur et diversité de modèle.** Le vérificateur gagne à utiliser un modèle *différent* de
+celui des auteurs (erreurs moins corrélées). Sur le HP, seuls des Qwen3 sont installés : le
+vérificateur utilise `qwen3:30b-a3b` comme les spécialistes, et le rapport l'indique. Le 8b n'est
+pas un bon vérificateur (il invente des faits) : il n'est qu'en fin de chaîne. Options (décision du
+propriétaire) : installer un modèle d'une autre famille (ex. `gemma3:12b`, ~8 Go, déjà dans la
+chaîne) puis `model_diversity: prefer` dans `config/local/limits.yaml` ; ou, plus tard, Claude
+comme modèle de comparaison en tête du profil `verification` (`config/local/models.yaml`).
 
 - Sans clé Anthropic : tout fonctionne en local (les candidats Claude sont ignorés).
 - Mission `--local` : candidats cloud exclus quelle que soit la complexité.
@@ -102,6 +111,19 @@ Conditions de l'orchestrateur (`/api/chat`, `num_ctx` 8192, pensée par défaut)
   la synthèse → `config\local\limits.yaml` porte `max_seconds` à 3600 sur ce poste.
 - Qualité : le 8b invente des faits (ports Wazuh 12200-12202 au lieu de 1514/1515/55000) ;
   réserver les analyses au 30b-a3b ou à Claude.
+
+### Vérificateur indépendant (v0.3.0, `qwen3:30b-a3b`, iGPU)
+
+| Mesure | Valeur |
+|---|---|
+| Vérification de 8 affirmations (mission réelle) | 329 s, 1 687 tokens entrée / 5 821 sortie |
+| Revérification de 9 affirmations, budget 6 000 | **tronquée** (6 000 / 6 000) → budget porté à 12 000, contexte 16 384 |
+| Sonde de détection, 5 affirmations (dont 3 piégées) | 181 s, 1 289 / 2 870 tokens, **5/5 verdicts justes** |
+| Mission complète avec vérification + corrections + seconde consultation | 11 appels, 36,5 min |
+| Vérification + arbitrage aveugle (2 objections), mission « single » | 232 s ; mission complète 6 appels, 16 min |
+
+La réflexion de qwen3 consomme l'essentiel des tokens de sortie : un rapport de vérification
+exige un budget nettement supérieur à une réponse de spécialiste.
 
 ## 6. GPU Intel Arc et Vulkan
 

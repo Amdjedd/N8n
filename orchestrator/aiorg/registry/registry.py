@@ -18,14 +18,19 @@ from typing import Any
 import yaml
 from sqlalchemy import select
 
-from ..approval.permissions import ALL_PERMISSIONS, PermissionDenied, sanitize_new_agent_permissions
+from ..approval.permissions import (ALL_PERMISSIONS, ELEVATED, PermissionDenied,
+                                    sanitize_new_agent_permissions)
 from ..audit import AuditLog
 from ..db import Database, agents, utcnow
 from ..events import EventBus
 from ..models import Actor, AgentSpec
 
 log = logging.getLogger("aiorg.registry")
-PROTECTED = {"manager"}
+PROTECTED = {"manager", "verifier"}
+# Agents système : jamais planifiés comme spécialistes ni consultables par les autres agents.
+SYSTEM_AGENTS = frozenset({"manager", "verifier"})
+# Agents d'analyse pure : AUCUNE permission élevée, même sur demande du propriétaire (ADR-018).
+ANALYSIS_ONLY = frozenset({"verifier"})
 EDITABLE_FIELDS = {"name", "department", "role", "system_prompt", "aliases", "skills",
                    "model_profile", "allow_escalation"}
 
@@ -73,7 +78,8 @@ class AgentRegistry:
         return specs
 
     def specialists(self) -> list[AgentSpec]:
-        return self.list(enabled_only=True, include_manager=False)
+        """Spécialistes planifiables : agents actifs hors agents système (Manager, vérificateur)."""
+        return [s for s in self.list(enabled_only=True) if s.id not in SYSTEM_AGENTS]
 
     def resolve(self, name: str) -> AgentSpec | None:
         """Résout un identifiant, un nom ou un alias ("réseau" -> network-expert)."""
@@ -166,6 +172,11 @@ class AgentRegistry:
         unknown = set(permissions) - ALL_PERMISSIONS
         if unknown:
             raise RegistryError(f"permissions inconnues : {sorted(unknown)}")
+        if agent_id in ANALYSIS_ONLY and set(permissions) & ELEVATED:
+            self.audit.record(actor.label, "agent.permissions.forbidden",
+                              {"agent_id": agent_id, "reason": "agent d'analyse uniquement",
+                               "requested": sorted(set(permissions) & ELEVATED)})
+            raise PermissionDenied(f"'{agent_id}' est un agent d'analyse : aucune permission élevée possible")
         spec = self.get(agent_id)
         if not spec:
             raise RegistryError(f"agent '{agent_id}' introuvable")
@@ -180,7 +191,9 @@ class AgentRegistry:
         if actor.kind == "agent":
             raise PermissionDenied("un agent ne peut pas activer/désactiver un agent")
         if agent_id in PROTECTED and not enabled:
-            raise RegistryError("le Manager ne peut pas être désactivé")
+            raise RegistryError(f"l'agent système '{agent_id}' ne peut pas être désactivé"
+                                + (" (vérification : config/limits.yaml → verification.enabled)"
+                                   if agent_id == "verifier" else ""))
         if not self.get(agent_id):
             raise RegistryError(f"agent '{agent_id}' introuvable")
         with self.db.begin() as conn:
@@ -193,7 +206,7 @@ class AgentRegistry:
         if actor.kind != "owner":
             raise PermissionDenied("seul le propriétaire peut supprimer un agent")
         if agent_id in PROTECTED:
-            raise RegistryError("le Manager ne peut pas être supprimé")
+            raise RegistryError(f"l'agent système '{agent_id}' ne peut pas être supprimé")
         if not self.get(agent_id):
             raise RegistryError(f"agent '{agent_id}' introuvable")
         with self.db.begin() as conn:

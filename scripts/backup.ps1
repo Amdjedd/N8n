@@ -223,12 +223,14 @@ try {
     Remove-Item (Join-Path (Join-Path $cfg.Root 'logs') 'LAST_FAILURE.txt') -ErrorAction SilentlyContinue
     Write-OpLog $logFile "fin sauvegarde $stamp : SUCCÈS"
     Write-Ok "Sauvegarde : $zip"
+    Send-SupervisionHeartbeat -Component backup -Ok $true -Detail "$(Split-Path -Leaf $zip) · $sizeMb Mo · $Mode" | Out-Null
     $exit = 0
 } catch {
     $msg = $_.Exception.Message
     Write-OpLog $logFile "ÉCHEC sauvegarde $stamp : $msg" 'ERROR'
     Write-Utf8NoBom -Path (Join-Path (Join-Path $cfg.Root 'logs') 'LAST_FAILURE.txt') -Text "$(Get-Date -Format o)`n$msg`n"
     if (-not $NoAlert) { Send-OwnerAlert "ÉCHEC de la sauvegarde $stamp : $msg" | Out-Null }
+    Send-SupervisionHeartbeat -Component backup -Ok $false -Detail "$stamp : $msg" | Out-Null
     $exit = 1
 } finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

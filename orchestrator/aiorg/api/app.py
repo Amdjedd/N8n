@@ -20,6 +20,7 @@ from ..approval.permissions import PermissionDenied
 from ..approval.service import ApprovalError
 from ..budget import MissionStopped
 from ..container import Container
+from .. import __version__
 from ..models import Actor, AgentSpec
 from ..registry.registry import RegistryError
 
@@ -61,7 +62,7 @@ class ActionResultIn(BaseModel):
 
 
 def create_app(c: Container) -> FastAPI:
-    app = FastAPI(title="AI Agent Infrastructure — Orchestrateur", version="0.1.0")
+    app = FastAPI(title="AI Agent Infrastructure — Orchestrateur", version=__version__)
     owner = Actor.owner("api")
 
     def auth(authorization: str = Header(default="")) -> Actor:
@@ -229,6 +230,11 @@ def create_app(c: Container) -> FastAPI:
     def audit_verify(actor: Actor = Depends(auth)) -> dict[str, Any]:
         ok, bad = c.audit.verify()
         return {"intact": ok, "first_invalid_id": bad}
+
+    # -- console de supervision (grand workflow global) -----------------------------------------
+    from ..ui.routes import mount_ui
+
+    app.state.topology = mount_ui(app, c, auth)
 
     # -- webhook Telegram (optionnel) ----------------------------------------------------------------
     @app.post("/telegram/webhook")

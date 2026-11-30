@@ -110,7 +110,9 @@ class ModelRouter:
     # -- génération -----------------------------------------------------------
     def generate(self, req: LLMRequest, profile_name: str, budget: MissionBudget | None = None,
                  local_only: bool = False, mission_id: str | None = None,
-                 agent_id: str | None = None) -> LLMResult:
+                 agent_id: str | None = None, prefer_not: set[str] | None = None) -> LLMResult:
+        """prefer_not : modèles (« fournisseur/modèle ») à placer en fin de chaîne quand un
+        autre candidat existe — diversité de modèle du vérificateur indépendant."""
         if self.stop_check:
             self.stop_check()
         if budget:
@@ -120,7 +122,11 @@ class ModelRouter:
         if prof.get("effort") and not req.effort:
             req.effort = prof["effort"]
         attempts: list[str] = []
-        for prov_name, model in self.candidates(profile_name, local_only):
+        cands = self.candidates(profile_name, local_only)
+        if prefer_not:
+            cands = ([c for c in cands if f"{c[0]}/{c[1]}" not in prefer_not]
+                     + [c for c in cands if f"{c[0]}/{c[1]}" in prefer_not])
+        for prov_name, model in cands:
             p = self.providers[prov_name]
             label = f"{prov_name}/{model}"
             if self._circuit_open(prov_name):

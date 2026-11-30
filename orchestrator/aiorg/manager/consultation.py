@@ -1,4 +1,5 @@
-"""Consultations, questions inter-agents, débats et vérifications.
+"""Consultations, questions inter-agents, débats, vérification indépendante
+et corrections demandées par le Manager.
 
 Toutes les interactions passent par le MessageBus (persistées) et sont
 bornées par le MissionBudget : nombre de tours, de messages, d'appels,
@@ -20,6 +21,7 @@ from ..models import AgentResponse, MessageType, Subtask
 from ..registry.registry import AgentRegistry
 from ..routing.providers.base import LLMResult
 from ..routing.router import ModelRouter, NoModelAvailable
+from .verification import (Claim, CorrectionOutcome, VerificationEngine, VerificationRound)
 
 log = logging.getLogger("aiorg.consultation")
 UNAVAILABLE = "(indisponible : aucun modèle n'a répondu)"
@@ -34,6 +36,8 @@ class MissionContext:
     complexity: str = "medium"
     participants: list[str] = field(default_factory=list)
     tasks: dict[str, str] = field(default_factory=dict)
+    author_models: dict[str, str] = field(default_factory=dict)  # agent -> dernier modèle utilisé
+    verification: Any = None  # VerificationReport en cours (conservé si la mission s'interrompt)
 
     def call_ctx(self, round_no: int = 0) -> AgentCallContext:
         return AgentCallContext(mission_id=self.mission_id, budget=self.budget, local_only=self.local_only,
@@ -60,6 +64,7 @@ class ConsultationEngine:
         self.context_cfg = cfg.get("context", {})
         self.debate_cfg = cfg.get("debate", {})
         self.max_parallel = int(cfg.get("parallelism", {}).get("max_parallel_calls", 2))
+        self.verification = VerificationEngine(registry, router, memory, cfg.get("verification", {}))
 
     # -- utilitaires --------------------------------------------------------------
     def agent(self, agent_id: str) -> SpecialistAgent:
@@ -71,6 +76,8 @@ class ConsultationEngine:
     def _send(self, m: MissionContext, sender: str, recipient: str, mtype: MessageType, content: str,
               payload: dict | None = None, round_no: int = 0, res: LLMResult | None = None,
               in_reply_to: str | None = None, thread_id: str | None = None) -> dict:
+        if res and sender not in ("manager", self.verification.verifier_id):
+            m.author_models[sender] = f"{res.provider}/{res.model}"
         return self.bus.send(
             m.mission_id, sender, recipient, mtype, content, payload=payload, round_no=round_no,
             budget=m.budget, in_reply_to=in_reply_to, thread_id=thread_id,
@@ -215,13 +222,83 @@ class ConsultationEngine:
             outcome.consensus = True
         return positions, outcome
 
-    # -- vérification indépendante ---------------------------------------------------------
-    def verify(self, m: MissionContext, claim: str, verifier_id: str) -> AgentResponse | None:
-        vmsg = self._send(m, "manager", verifier_id, MessageType.VERIFY, claim)
-        try:
-            resp, res = self.agent(verifier_id).verify(claim, m.call_ctx(0))
-        except NoModelAvailable:
-            return None
-        self._send(m, verifier_id, "manager", MessageType.VERIFICATION, resp.position,
-                   payload=resp.model_dump(), res=res, in_reply_to=vmsg["id"])
-        return resp
+    # -- vérification indépendante -----------------------------------------------------------
+    def verify(self, m: MissionContext, request: str, responses: dict[str, AgentResponse],
+               disputes: list[dict[str, str]] | None = None, round_no: int = 1,
+               only_agents: list[str] | None = None, start: int = 1) -> tuple[VerificationRound, list[Claim]]:
+        """Un tour de vérification indépendante, tracé sur le bus :
+        manager -> verifier (VERIFY, affirmations) puis verifier -> manager (VERIFICATION, rapport)."""
+        eng = self.verification
+        scope = {a: r for a, r in responses.items() if not only_agents or a in only_agents}
+        claims = eng.extract_claims(scope, start=start)
+        if not claims:
+            return VerificationRound(round=round_no, status="failed", error="aucune affirmation à vérifier"), claims
+        labels = eng.labels(list(dict.fromkeys(c.agent_id for c in claims)))
+        vmsg = self._send(m, "manager", eng.verifier_id, MessageType.VERIFY,
+                          f"Vérification indépendante (tour {round_no}) : {len(claims)} affirmation(s) "
+                          f"de {len(labels)} auteur(s) anonymisé(s)",
+                          payload={"round": round_no, "claims": [c.model_dump() for c in claims],
+                                   "labels": labels, "anonymized": eng.anonymize},
+                          round_no=round_no)
+        rnd, res, _prompt = eng.run_round(m, request, responses, claims, labels, disputes or [], round_no,
+                                          avoid_models=set(m.author_models.values()))
+        if rnd.status == "completed" and any(v.status == "incorrect" for v in rnd.claims) and eng.blind_arbitration:
+            amsg = self._send(m, "manager", eng.verifier_id, MessageType.VERIFY,
+                              f"Arbitrage aveugle (tour {round_no}) des affirmations jugées incorrectes",
+                              payload={"round": round_no, "arbitration": True,
+                                       "claims": [v.id for v in rnd.claims if v.status == "incorrect"]},
+                              round_no=round_no)
+            ares, _ = eng.arbitrate(m, request, rnd, labels)
+            self._send(m, eng.verifier_id, "manager", MessageType.VERIFICATION,
+                       "; ".join(f"{a['claim_id']} : {a['outcome']}" for a in rnd.arbitration) or "arbitrage",
+                       payload={"round": round_no, "arbitration": rnd.arbitration, "status": "completed",
+                                "kind": "arbitration"},
+                       round_no=round_no, res=ares, in_reply_to=amsg["id"], thread_id=amsg["id"])
+        content = rnd.summary or rnd.error or "rapport de vérification"
+        self._send(m, eng.verifier_id, "manager", MessageType.VERIFICATION, content,
+                   payload=rnd.model_dump(), round_no=round_no, res=res, in_reply_to=vmsg["id"],
+                   thread_id=vmsg["id"])
+        return rnd, claims
+
+    def request_corrections(self, m: MissionContext, responses: dict[str, AgentResponse],
+                            rnd: VerificationRound, limit: int) -> tuple[dict[str, AgentResponse],
+                                                                         list[CorrectionOutcome]]:
+        """Renvoie aux auteurs les affirmations contestées/incorrectes (au plus `limit` agents)."""
+        outcomes: list[CorrectionOutcome] = []
+        requests = [r for r in rnd.correction_requests if r.agent_id in responses][:max(0, limit)]
+
+        def one(cr):
+            req_msg = self._send(m, "manager", cr.agent_id, MessageType.CORRECTION_REQUEST, cr.request,
+                                 payload=cr.model_dump(), round_no=rnd.round)
+            prev = responses[cr.agent_id]
+            try:
+                revised, res = self.agent(cr.agent_id).correct(m.tasks.get(cr.agent_id, m.request), prev,
+                                                                cr.request, m.call_ctx(rnd.round))
+            except (NoModelAvailable, KeyError):
+                return cr, None
+            if not revised.actions:
+                revised.actions = prev.actions
+            self._send(m, cr.agent_id, "manager", MessageType.CORRECTION, revised.position,
+                       payload=revised.model_dump(), round_no=rnd.round, res=res,
+                       in_reply_to=req_msg["id"], thread_id=req_msg["id"])
+            return cr, revised
+
+        for r in self._parallel(requests, one):
+            if not isinstance(r, tuple):
+                continue
+            cr, revised = r
+            if revised is None:
+                outcomes.append(CorrectionOutcome(agent_id=cr.agent_id, claim_ids=cr.claim_ids, status="failed"))
+                continue
+            prev = responses[cr.agent_id]
+            changed = (revised.position.strip() != prev.position.strip()
+                       or [f.strip() for f in revised.findings] != [f.strip() for f in prev.findings])
+            rebuttal = "; ".join(c.point for c in revised.challenges if c.target == self.verification.verifier_id)
+            outcomes.append(CorrectionOutcome(agent_id=cr.agent_id, claim_ids=cr.claim_ids,
+                                              status="revised" if changed else "maintained",
+                                              position=revised.position[:600], rebuttal=rebuttal[:600]))
+            revised.challenges = [c for c in revised.challenges if c.target != self.verification.verifier_id]
+            responses[cr.agent_id] = revised
+        for cr in rnd.correction_requests[max(0, limit):]:
+            outcomes.append(CorrectionOutcome(agent_id=cr.agent_id, claim_ids=cr.claim_ids, status="skipped"))
+        return responses, outcomes

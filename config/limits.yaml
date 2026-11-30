@@ -31,6 +31,29 @@ context:
   thread_chars_budget: 4000
   peer_position_chars: 900
 
+# Vérification indépendante (ADR-018) : après les réponses/débat, avant la
+# synthèse. Le Manager DOIT prendre connaissance du rapport ; les affirmations
+# incorrectes ou contestées retournent à leur auteur (corrections bornées),
+# puis sont revérifiées une fois.
+verification:
+  enabled: true
+  verifier_id: verifier
+  modes: [single, consult, debate]  # modes de mission vérifiés
+  timeout_s: 1200                    # au-delà : vérification « expirée » (conclusions non vérifiées)
+  num_ctx: 16384                     # contexte Ollama du vérificateur (prompt + réflexion + rapport)
+  max_claims: 24                     # affirmations atomiques examinées par tour
+  max_corrections: 3                 # auteurs sollicités pour correction
+  reverify_after_correction: true    # un tour de revérification des positions corrigées
+  # Arbitrage aveugle des verdicts « incorrecte » avant toute correction (versions A/B, ordre
+  # aléatoire) : une objection non confirmée n'est jamais imposée à l'auteur (mission réelle
+  # M6957e920cf77 : le vérificateur avait « corrigé » à tort 1515/tcp)
+  blind_arbitration: true
+  reference_items: 4                 # connaissances VALIDÉES fournies au vérificateur
+  anonymize_authors: true            # « Analyste A » au lieu de l'identifiant
+  # off : chaîne du profil `verification` telle quelle ; prefer : éviter le modèle
+  # déjà utilisé par les auteurs lorsqu'un autre modèle de la chaîne est installé
+  model_diversity: "off"
+
 # Convergence des débats
 debate:
   stop_when_no_new_challenges: true
