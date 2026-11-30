@@ -283,12 +283,14 @@ if ($selftestJson) {
 # =====================================================================
 Write-Step '10. Sauvegardes'
 $bk = Get-BackupConfig
-& (Join-Path $InstallPath 'scripts/backup.ps1') -Mode manual -Tag 'installation' -NoAlert
-if ($LASTEXITCODE -eq 0) { Add-Check 'Sauvegarde initiale' 'OK' $bk.Root } else { Add-Check 'Sauvegarde initiale' 'FAIL' "voir $($bk.Root)\logs" }
-& (Join-Path $InstallPath 'scripts/verify-backup.ps1') -RestoreTest -NoAlert
-if ($LASTEXITCODE -eq 0) { Add-Check 'Test de restauration isolé' 'OK' 'comptages et chaîne d''audit conformes' } else { Add-Check 'Test de restauration isolé' 'FAIL' "voir $($bk.Root)\logs" }
+# Sous-scripts en processus enfant (Invoke-AiorgScript) : sinon leur réimport de Common.psm1
+# viderait le rapport de cette installation.
+$code = Invoke-AiorgScript -Name 'backup.ps1' -Arguments @('-Mode', 'manual', '-Tag', 'installation', '-NoAlert')
+if ($code -eq 0) { Add-Check 'Sauvegarde initiale' 'OK' $bk.Root } else { Add-Check 'Sauvegarde initiale' 'FAIL' "voir $($bk.Root)\logs" }
+$code = Invoke-AiorgScript -Name 'verify-backup.ps1' -Arguments @('-RestoreTest', '-NoAlert')
+if ($code -eq 0) { Add-Check 'Test de restauration isolé' 'OK' 'comptages et chaîne d''audit conformes' } else { Add-Check 'Test de restauration isolé' 'FAIL' "voir $($bk.Root)\logs" }
 if (-not $SkipTasks) {
-    & (Join-Path $InstallPath 'scripts/register-tasks.ps1')
+    Invoke-AiorgScript -Name 'register-tasks.ps1' | Out-Null
     $t = @(Get-ScheduledTask -TaskPath '\AIORG\' -ErrorAction SilentlyContinue)
     Add-Check 'Tâches planifiées' $(if ($t.Count -ge 3) { 'OK' } else { 'FAIL' }) (($t | ForEach-Object { $_.TaskName }) -join ', ')
 }

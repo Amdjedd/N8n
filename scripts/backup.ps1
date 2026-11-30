@@ -168,8 +168,8 @@ try {
 
     # 8. Vérification immédiate (intégrité + lisibilité des dumps)
     if (-not $NoVerify) {
-        & (Join-Path $PSScriptRoot 'verify-backup.ps1') -Archive $zip -NoAlert
-        if ($LASTEXITCODE -ne 0) { throw "vérification de $zip en échec" }
+        $vcode = Invoke-AiorgScript -Name 'verify-backup.ps1' -Arguments @('-Archive', $zip, '-NoAlert')
+        if ($vcode -ne 0) { throw "vérification de $zip en échec" }
     }
 
     # 9. Promotions GFS et rotation

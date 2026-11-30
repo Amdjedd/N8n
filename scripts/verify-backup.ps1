@@ -78,7 +78,10 @@ function Test-Archive([string]$Path, [bool]$DoRestore) {
         # 4. Export n8n
         $wf = Join-Path $tmp 'n8n-workflow.json'
         if (Test-Path $wf) {
-            $n = @(Get-Content $wf -Raw -Encoding UTF8 | ConvertFrom-Json).Count
+            # Affectation d'abord : sous PowerShell 5.1, ConvertFrom-Json émet un tableau JSON
+            # comme UN seul objet dans le pipeline (@(... | ConvertFrom-Json).Count vaudrait 1).
+            $wfJson = ConvertFrom-Json (Get-Content $wf -Raw -Encoding UTF8)
+            $n = @($wfJson).Count
             if ($mf.PSObject.Properties['n8n_workflows'] -and $n -lt $mf.n8n_workflows) {
                 $problems.Add("export n8n : $n workflow(s) < $($mf.n8n_workflows) attendus")
             }

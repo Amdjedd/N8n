@@ -30,8 +30,8 @@ Set-Location $root
 
 Write-Step 'Mise à jour depuis GitHub'
 if (-not $SkipBackup -and (Test-DockerReady)) {
-    & (Join-Path $scriptRoot 'backup.ps1') -Mode manual -Tag 'pre-update'
-    if ($LASTEXITCODE -ne 0) { throw 'Sauvegarde en échec : mise à jour annulée' }
+    $bcode = Invoke-AiorgScript -Name 'backup.ps1' -Arguments @('-Mode', 'manual', '-Tag', 'pre-update')
+    if ($bcode -ne 0) { throw 'Sauvegarde en échec : mise à jour annulée' }
 }
 
 $dirty = (Invoke-Native -File 'git' -Arguments @('status', '--porcelain', '--untracked-files=no') -Quiet).Output

@@ -57,8 +57,7 @@ switch ($Action) {
         if ($st.Trim()) { Write-Info2 "modifications locales :`n$st" } else { Write-Ok 'aucune modification locale' }
     }
     'pull' {
-        & (Join-Path $PSScriptRoot 'update.ps1') -NoRestart:$NoRestart
-        exit $LASTEXITCODE
+        exit (Invoke-AiorgScript -Name 'update.ps1' -Arguments $(if ($NoRestart) { @('-NoRestart') } else { @() }))
     }
     'push' {
         if (-not $Message) { Write-Fail 'Message de commit requis : -Message "..."'; exit 1 }

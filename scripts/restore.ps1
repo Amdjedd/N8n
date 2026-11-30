@@ -44,20 +44,19 @@ if (-not $Archive) {
 if (-not (Test-Path $Archive)) { Write-Fail "Archive introuvable : $Archive"; exit 1 }
 
 if ($Target -eq 'test') {
-    & (Join-Path $PSScriptRoot 'verify-backup.ps1') -Archive $Archive -RestoreTest
-    exit $LASTEXITCODE
+    exit (Invoke-AiorgScript -Name 'verify-backup.ps1' -Arguments @('-Archive', $Archive, '-RestoreTest'))
 }
 
 # ---------------------------------------------------------------- production
 Write-Step "Restauration EN PRODUCTION de $(Split-Path -Leaf $Archive)"
-& (Join-Path $PSScriptRoot 'verify-backup.ps1') -Archive $Archive -NoAlert
-if ($LASTEXITCODE -ne 0) { Write-Fail 'Archive invalide : restauration annulée'; exit 1 }
+$vcode = Invoke-AiorgScript -Name 'verify-backup.ps1' -Arguments @('-Archive', $Archive, '-NoAlert')
+if ($vcode -ne 0) { Write-Fail 'Archive invalide : restauration annulée'; exit 1 }
 if (-not $Force) {
     $a = Read-Host 'Les bases aiorg et n8n actuelles seront remplacées (une sauvegarde préalable est faite). Tapez RESTAURER'
     if ($a -ne 'RESTAURER') { Write-Info2 'Annulé.'; exit 0 }
 }
-& (Join-Path $PSScriptRoot 'backup.ps1') -Mode manual -Tag 'pre-restore' -NoAlert
-if ($LASTEXITCODE -ne 0) { Write-Fail 'Sauvegarde préalable en échec : restauration annulée'; exit 1 }
+$bcode = Invoke-AiorgScript -Name 'backup.ps1' -Arguments @('-Mode', 'manual', '-Tag', 'pre-restore', '-NoAlert')
+if ($bcode -ne 0) { Write-Fail 'Sauvegarde préalable en échec : restauration annulée'; exit 1 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $work = Join-Path ([IO.Path]::GetTempPath()) ("aiorg-restore-" + (Get-Date -Format 'yyyyMMddHHmmss'))

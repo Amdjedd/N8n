@@ -67,6 +67,21 @@ function Invoke-Native {
     return [pscustomobject]@{ Code = $code; Output = (@($out) -join "`n") }
 }
 
+function Invoke-AiorgScript {
+    <#
+      Lance un autre script du projet dans un processus PowerShell enfant (même moteur
+      que l'appelant : 5.1 ou 7). Chaque script réimporte Common.psm1 avec -Force :
+      un appel « & script.ps1 » dans le même processus remplacerait le module de
+      l'appelant et viderait son rapport de contrôles (Add-Check). Retourne le code de sortie.
+    #>
+    param([Parameter(Mandatory)][string]$Name, [string[]]$Arguments = @())
+    $path = Join-Path (Join-Path (Get-AiorgRoot) 'scripts') $Name
+    $exe = (Get-Process -Id $PID).Path
+    # Out-Host : la sortie du script s'affiche sans polluer la valeur de retour.
+    & $exe -NoProfile -ExecutionPolicy Bypass -File $path @Arguments | Out-Host
+    return [int]$LASTEXITCODE
+}
+
 function Invoke-Compose {
     param([string[]]$Arguments, [switch]$Quiet, [switch]$AllowFail)
     $base = @('compose', '--env-file', (Get-EnvPath), '-f', (Get-ComposeFile))
