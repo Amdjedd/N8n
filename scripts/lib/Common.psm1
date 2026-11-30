@@ -7,6 +7,11 @@ Set-StrictMode -Version 2.0
 
 $script:Report = New-Object System.Collections.Generic.List[object]
 
+# Sortie des commandes natives (docker, git, python) décodée en UTF-8 : sinon, dans une
+# tâche planifiée, PowerShell utilise la page de code OEM (850) et corrompt les accents
+# des journaux (« intègre » -> « int├¿gre »). Sans console attachée, le réglage est ignoré.
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+
 # ---------------------------------------------------------------- affichage
 function Write-Step([string]$Message) { Write-Host "`n==> $Message" -ForegroundColor Cyan }
 function Write-Ok([string]$Message)   { Write-Host "  [OK]   $Message" -ForegroundColor Green }
@@ -327,9 +332,26 @@ function Send-OwnerAlert {
         }
     }
     if (Test-IsWindows) {
-        try { & eventcreate.exe /T ERROR /ID 901 /L APPLICATION /SO AIORG /D ("[$Source] " + $Text) 2>&1 | Out-Null } catch { }
+        $evOk = $false
+        try {
+            & eventcreate.exe /T ERROR /ID 901 /L APPLICATION /SO AIORG /D ("[$Source] " + $Text) 2>&1 | Out-Null
+            $evOk = ($LASTEXITCODE -eq 0)
+        } catch { }
+        if (-not $evOk) {
+            # Cause habituelle : source AIORG jamais enregistrée (création réservée aux administrateurs).
+            Write-Warn2 "événement Windows non écrit (source AIORG absente ?) : $(Get-EventSourceHint)"
+        }
     }
     return $sent
+}
+
+function Test-AiorgEventSource {
+    <# Source AIORG du journal Application enregistrée ? (clé lisible sans droits administrateur) #>
+    return (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\AIORG')
+}
+
+function Get-EventSourceHint {
+    return 'une fois, dans PowerShell administrateur : eventcreate /T INFORMATION /ID 900 /L APPLICATION /SO AIORG /D "Enregistrement de la source AIORG"'
 }
 
 function Protect-BytesDpapi([byte[]]$Data) {

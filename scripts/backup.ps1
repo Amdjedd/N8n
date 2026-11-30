@@ -145,7 +145,15 @@ try {
 
     # 6. Manifeste (empreinte de chaque fichier)
     $manifest.git_commit = (Invoke-Native -File 'git' -Arguments @('-C', $root, 'rev-parse', 'HEAD') -Quiet -AllowFail).Output.Trim()
-    $manifest.images = (Invoke-Compose -Arguments @('images', '--format', '{{.Repository}}:{{.Tag}}') -Quiet -AllowFail).Output -split "`n"
+    # « compose images --format » n'accepte que table|json (pas de gabarit Go).
+    $manifest.images = @()
+    $img = Invoke-Compose -Arguments @('images', '--format', 'json') -Quiet -AllowFail
+    if ($img.Code -eq 0 -and $img.Output.Trim()) {
+        try {
+            $imgJson = ConvertFrom-Json $img.Output   # affectation d'abord (tableau JSON sous PowerShell 5.1)
+            $manifest.images = @(@($imgJson) | ForEach-Object { "$($_.Repository):$($_.Tag)" } | Sort-Object -Unique)
+        } catch { Write-OpLog $logFile "liste des images illisible : $($_.Exception.Message)" 'WARN' }
+    }
     $files = @()
     foreach ($f in Get-ChildItem -Path $work -Recurse -File) {
         $rel = $f.FullName.Substring($work.Length + 1) -replace '\\', '/'

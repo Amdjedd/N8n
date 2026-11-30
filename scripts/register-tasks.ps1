@@ -70,4 +70,17 @@ foreach ($f in @((Join-Path $env:APPDATA 'Docker\settings-store.json'), (Join-Pa
         break
     }
 }
+# Source du journal d'événements utilisée par les alertes d'échec (Send-OwnerAlert, ID 901).
+# Sa création exige une fois les droits administrateur ; ensuite l'écriture est permise à l'utilisateur.
+if (Test-AiorgEventSource) { Write-Ok 'Journal d''événements : source AIORG enregistrée' }
+else {
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($isAdmin) {
+        & eventcreate.exe /T INFORMATION /ID 900 /L APPLICATION /SO AIORG /D 'Enregistrement de la source AIORG' 2>&1 | Out-Null
+        if (Test-AiorgEventSource) { Write-Ok 'Journal d''événements : source AIORG créée' } else { Write-Warn2 'Journal d''événements : création de la source AIORG en échec' }
+    } else {
+        Write-Warn2 "Journal d'événements : source AIORG absente, les alertes d'échec n'y seront pas écrites. À faire $(Get-EventSourceHint)"
+    }
+}
 Write-Info2 'Vérification : Get-ScheduledTask -TaskPath \AIORG\ | Get-ScheduledTaskInfo'

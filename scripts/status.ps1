@@ -46,17 +46,20 @@ Add-Check 'Claude' $(if ($m['ANTHROPIC_API_KEY']) { 'OK' } else { 'INFO' }) $(if
 # Sauvegardes
 $last = Join-Path (Join-Path $cfg.Root 'logs') 'last-success.json'
 $fail = Join-Path (Join-Path $cfg.Root 'logs') 'LAST_FAILURE.txt'
-if (Test-Path $fail) { Add-Check 'Sauvegardes' 'FAIL' ((Get-Content $fail -Raw) -replace "`n", ' ') }
+# -Encoding UTF8 : fichiers écrits en UTF-8 sans BOM, que PowerShell 5.1 lirait en ANSI (accents corrompus).
+if (Test-Path $fail) { Add-Check 'Sauvegardes' 'FAIL' ((Get-Content $fail -Raw -Encoding UTF8) -replace "`n", ' ') }
 elseif (Test-Path $last) {
-    $j = Get-Content $last -Raw | ConvertFrom-Json
+    $j = Get-Content $last -Raw -Encoding UTF8 | ConvertFrom-Json
     $age = [math]::Round(((Get-Date) - [datetime]$j.time).TotalHours, 1)
     Add-Check 'Sauvegardes' $(if ($age -le 26) { 'OK' } else { 'WARN' }) "dernière il y a $age h ($([IO.Path]::GetFileName($j.archive)), $($j.size_mb) Mo)"
 } else { Add-Check 'Sauvegardes' 'WARN' "aucune sauvegarde dans $($cfg.Root)" }
 $rt = Join-Path (Join-Path $cfg.Root 'logs') 'last-restore-test.json'
-if (Test-Path $rt) { $j = Get-Content $rt -Raw | ConvertFrom-Json; Add-Check 'Test de restauration' $(if ($j.ok) { 'OK' } else { 'FAIL' }) "$($j.time) · $($j.archive)" }
+if (Test-Path $rt) { $j = Get-Content $rt -Raw -Encoding UTF8 | ConvertFrom-Json; Add-Check 'Test de restauration' $(if ($j.ok) { 'OK' } else { 'FAIL' }) "$($j.time) · $($j.archive)" }
 if (Test-IsWindows) {
     $tasks = @(Get-ScheduledTask -TaskPath '\AIORG\' -ErrorAction SilentlyContinue)
     Add-Check 'Tâches planifiées' $(if ($tasks.Count -ge 3) { 'OK' } else { 'WARN' }) (($tasks | ForEach-Object { "$($_.TaskName)=$($_.State)" }) -join ' ')
+    if (Test-AiorgEventSource) { Add-Check 'Alertes Windows' 'OK' 'source AIORG enregistrée (journal Application, ID 901)' }
+    else { Add-Check 'Alertes Windows' 'WARN' "source AIORG absente : $(Get-EventSourceHint)" }
 }
 # Git
 $b = (Invoke-Native -File 'git' -Arguments @('status', '-sb') -Quiet -AllowFail).Output -split "`n" | Select-Object -First 1
