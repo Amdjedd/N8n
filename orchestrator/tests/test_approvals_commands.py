@@ -151,3 +151,22 @@ def test_show_and_report_default_to_latest_mission(container, owner):
     shown = c.handle("/show", owner).text
     assert shown.startswith(f"Mission {rep.mission_id}")
     assert "Mission introuvable" in c.handle("/show M000000000000", owner).text
+
+
+def test_agent_commands_without_id_and_reactivation(container, owner):
+    """Régressions HP 2026-11-30 : « /enable » seul → « agent '' introuvable » ;
+    « /activate <agent dynamique désactivé> » → « absent du catalogue »."""
+    c = container.commands
+    assert c.handle("/enable", owner).text.startswith("Usage : /enable <id>")
+    assert "cyber-expert" in c.handle("/disable", owner).text
+    assert c.handle("/agent", owner).text.startswith("Usage : /agent <id>")
+    assert "Agents existants" in c.handle("/delete", owner).text
+    assert c.handle("/activate", owner).text.startswith("Usage : /activate")
+    spec = container.factory.create_from_request("sécurité Wi-Fi", owner)
+    perms = list(spec.permissions)
+    c.handle(f"/disable {spec.id}", owner)
+    assert spec.id in c.handle("/enable", owner).text          # listé parmi les désactivés
+    rep = c.handle(f"/activate {spec.id}", owner).text
+    assert "réactivé" in rep and container.registry.get(spec.id).enabled
+    assert container.registry.get(spec.id).permissions == perms  # permissions inchangées
+    assert "déjà actif" in c.handle(f"/activate {spec.id}", owner).text

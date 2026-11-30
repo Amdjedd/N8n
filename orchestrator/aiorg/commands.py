@@ -167,7 +167,16 @@ class CommandService:
         lines.append("Catalogue : /catalog")
         return Reply("\n".join(lines))
 
+    def _ids_usage(self, command: str, enabled: bool | None) -> Reply:
+        """Réponse à une commande d'agent sans identifiant : usage + identifiants pertinents."""
+        specs = [s for s in self.registry.list() if enabled is None or s.enabled == enabled]
+        label = {True: "actifs", False: "désactivés", None: "existants"}[enabled]
+        ids = ", ".join(s.id for s in specs) or "aucun"
+        return Reply(f"Usage : {command} <id>\nAgents {label} : {ids}")
+
     def cmd_agent(self, arg: str, actor: Actor) -> Reply:
+        if not arg.strip():
+            return self._ids_usage("/agent", None)
         spec = self.registry.get(arg.strip()) or self.registry.resolve(arg)
         if not spec:
             return Reply(f"Agent introuvable : {arg}")
@@ -186,7 +195,18 @@ class CommandService:
         return Reply("\n".join(lines))
 
     def cmd_activate(self, arg: str, actor: Actor) -> Reply:
-        spec = self.factory.activate_from_catalog(arg.strip(), actor)
+        agent_id = arg.strip()
+        if not agent_id:
+            return Reply("Usage : /activate <id> — catalogue : /catalog · agent désactivé : /enable <id>")
+        # Agent déjà enregistré (créé dynamiquement ou activé auparavant) : simple réactivation,
+        # permissions inchangées — au lieu de « absent du catalogue » (constaté sur le HP).
+        existing = self.registry.get(agent_id)
+        if existing:
+            if existing.enabled:
+                return Reply(f"{existing.id} est déjà actif.")
+            spec = self.registry.set_enabled(agent_id, True, actor)
+            return Reply(f"✅ {spec.id} réactivé — permissions inchangées : {', '.join(spec.permissions)}")
+        spec = self.factory.activate_from_catalog(agent_id, actor)
         return Reply(f"✅ {spec.name} ({spec.id}) activé — permissions par défaut : {', '.join(spec.permissions)}")
 
     def cmd_create(self, arg: str, actor: Actor) -> Reply:
@@ -216,17 +236,22 @@ class CommandService:
         return Reply(f"✅ {spec.id} mis à jour ({fld}) — version {spec.version}")
 
     def cmd_enable(self, arg: str, actor: Actor) -> Reply:
+        if not arg.strip():
+            return self._ids_usage("/enable", False)
         spec = self.registry.set_enabled(arg.strip(), True, actor)
         return Reply(f"✅ {spec.id} activé")
 
     def cmd_disable(self, arg: str, actor: Actor) -> Reply:
+        if not arg.strip():
+            return self._ids_usage("/disable", True)
         spec = self.registry.set_enabled(arg.strip(), False, actor)
         return Reply(f"⏸ {spec.id} désactivé")
 
     def cmd_delete(self, arg: str, actor: Actor) -> Reply:
         parts = arg.split()
         if not parts:
-            return Reply("Usage : /delete <id> confirmer")
+            return Reply(f"Usage : /delete <id> confirmer\n"
+                         f"Agents existants : {', '.join(s.id for s in self.registry.list()) or 'aucun'}")
         if len(parts) < 2 or _fold(parts[1]) not in ("confirmer", "confirm"):
             return Reply(f"Suppression définitive de {parts[0]} : confirmez avec /delete {parts[0]} confirmer "
                          f"(alternative réversible : /disable {parts[0]})")
