@@ -25,7 +25,7 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Identité Git | ✅ | ✅ 5 commits réattribués à Amdjedd (noreply), vérifié sur GitHub | — |
 | Vérification indépendante (v0.3.0) | ✅ | ✅ 33 tests (mock) | ⚠ opérationnelle sur 10 missions réelles ; mission piégée : sans référentiel 2 justes / 6, avec référentiel 1 juste, 1 partielle, 1 fausse (avant garde-fous v0.3.2) — voir ci-dessous |
 | Cycle d'approbation (v0.4.0) | ✅ | ✅ 26 tests (simulation) + migration PostgreSQL | ✅ migration de production, #4 et M7d7bce9b0f97 débloquées, approbation et refus réels depuis Telegram après redémarrage |
-| Détection des VM du lab (v0.4.0) | ✅ | ✅ simulation (VM éteintes, multiples, reprise) | ⚠ 2026-12-01 : adresses renseignées (`config/local/lab.yaml`) ; sonde réelle : Kali **joignable** (host-only, SSH vérifié) ; Wazuh et OPNsense **injoignables** depuis l'hôte (réseau interne VirtualBox `LAB_LAN`) |
+| Détection des VM du lab (v0.4.0) | ✅ | ✅ simulation (VM éteintes, multiples, reprise) | ⚠ 2026-12-01 : adresses renseignées (`config/local/lab.yaml`) ; sonde réelle (`GET /lab` en production) : Kali **joignable** (host-only, SSH vérifié), OPNsense **joignable** (redirection NAT, HTTP vérifié), Wazuh **injoignable** depuis l'hôte |
 | Console du workflow global (v0.3.0) | ✅ | ✅ 7 tests + instance de test visualisée | ✅ API, statuts réels et trace réelle (36 événements, 0 incohérence) ; ⚠ page vue en production par le propriétaire uniquement |
 
 ## Validé dans l'environnement cloud (Linux, Docker 29)
@@ -62,7 +62,11 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Wazuh, OPNsense | injoignables : un réseau interne VirtualBox exclut l'hôte par conception |
 | Redirections NAT `127.0.0.1` (accord du propriétaire) | ajoutées : Wazuh 55000 ; OPNsense 443 et 80. **Sans effet** : la carte NAT n'est pas configurée dans les invités (même l'ancienne redirection SSH de Wazuh ne répond pas) |
 | Faux positif identifié | VirtualBox accepte la connexion TCP d'une redirection même si l'invité ne répond pas : une sonde TCP seule y verrait la VM « joignable ». Ces ports ne sont donc pas sondés |
-| Secrets API | renouvelés par le propriétaire et inscrits par lui dans `.env` ; non lus, non utilisés, aucune API appelée |
+| Secrets API | renouvelés par le propriétaire et inscrits par lui dans `.env` ; jamais affichés ni journalisés |
+| OPNsense, après configuration de la carte NAT par le propriétaire | **joignable** : HTTP 80 via `127.0.0.1:8081` (depuis Windows et depuis le conteneur, `host.docker.internal:8081`) ; HTTPS 443 (8443) ne répond pas |
+| Compte API OPNsense (lecture seule, propriétaire) | **valide et limité**, testé en GET uniquement : clé invalide → 401 ; `core/system/status`, `interfaces/overview/interfacesInfo`, `diagnostics/firewall/log` → 200 ; `core/firmware/status`, `firewall/alias/searchItem`, `diagnostics/interface/getInterfaceNames` → 403. Refus d'écriture **non testé** (aucune requête d'écriture envoyée) |
+| Wazuh | **toujours injoignable** depuis l'hôte : la redirection 55000 et l'ancienne redirection SSH 2222 ne reçoivent aucune réponse de l'invité ; compte API non testé |
+| Service | `/lab` en production (après redémarrage de l'orchestrateur, aucune mission en cours) : opnsense `up`, kali `up`, wazuh `down` |
 - Redémarrage de Windows pendant une exécution d'action (couvert par simulation uniquement).
 
 ## Installation HP

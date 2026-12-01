@@ -17,8 +17,8 @@ M7d7bce9b0f97 débloquée ; approbation et refus réels validés depuis Telegram
 
 ## Immédiat
 
-1. **Rendre Wazuh et OPNsense joignables depuis l'hôte** (adresses renseignées le 2026-12-01 ; Kali
-   joignable). Ils sont sur le réseau interne VirtualBox `LAB_LAN`, exclu de l'hôte. Les redirections
+1. **Rendre Wazuh joignable depuis l'hôte** (2026-12-01 : Kali et OPNsense joignables ; compte API
+   OPNsense en lecture seule validé en GET ; OPNsense encore en HTTP seulement, à passer en HTTPS). Ils sont sur le réseau interne VirtualBox `LAB_LAN`, exclu de l'hôte. Les redirections
    NAT `127.0.0.1` existent, mais côté invité (action du propriétaire) : Wazuh, configurer la carte
    NAT (DHCP, par ex. netplan) ; OPNsense, affecter la carte NAT, puis autoriser l'API depuis
    `10.0.2.2` (ou ajouter une carte host-only de gestion). Ensuite : sonde applicative (HTTP/bannière,

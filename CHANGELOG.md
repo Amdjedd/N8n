@@ -8,6 +8,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionneme
   OPNsense injoignables (réseau interne VirtualBox `LAB_LAN`) ; redirections NAT `127.0.0.1`
   ajoutées (sans effet tant que les invités ne configurent pas leur carte NAT) ; faux positif TCP
   des redirections VirtualBox documenté (`documentation/APPROVALS.md` §6).
+- Laboratoire : OPNsense joignable depuis l'orchestrateur (carte NAT configurée par le propriétaire,
+  HTTP) ; compte API en lecture seule vérifié (GET : 200 pour les lectures autorisées, 403 sinon,
+  401 pour une clé invalide) ; Wazuh toujours injoignable.
 
 ## [0.4.0] — 2026-12-01 — cycle d'approbation durable et disponibilité du laboratoire
 
