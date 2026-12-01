@@ -17,9 +17,13 @@ M7d7bce9b0f97 débloquée ; approbation et refus réels validés depuis Telegram
 
 ## Immédiat
 
-1. **Renseigner les adresses des VM du lab** dans `config/local/lab.yaml` (Wazuh, OPNsense, Kali),
-   puis, VM démarrées par le propriétaire : `/lab` (sondes réelles), une mission dépendante et une
-   action approuvée en dry-run ; ensuite seulement envisager `AIORG_EXECUTOR=n8n`.
+1. **Rendre Wazuh et OPNsense joignables depuis l'hôte** (adresses renseignées le 2026-12-01 ; Kali
+   joignable). Ils sont sur le réseau interne VirtualBox `LAB_LAN`, exclu de l'hôte. Les redirections
+   NAT `127.0.0.1` existent, mais côté invité (action du propriétaire) : Wazuh, configurer la carte
+   NAT (DHCP, par ex. netplan) ; OPNsense, affecter la carte NAT, puis autoriser l'API depuis
+   `10.0.2.2` (ou ajouter une carte host-only de gestion). Ensuite : sonde applicative (HTTP/bannière,
+   pas TCP seul), test des comptes API en lecture seule (secrets déjà dans `.env`), une mission
+   dépendante et une action approuvée en dry-run ; ensuite seulement envisager `AIORG_EXECUTOR=n8n`.
    *(Cycle d'approbation corrigé le 2026-12-01, v0.4.0 : `documentation/APPROVALS.md`.)*
 2. **Compléter le référentiel validé** avec les faits propres au lab (plages IP, VLAN, versions,
    ports des autres services) : `/reference <fait sourcé>`. *(Fait Wazuh inscrit le 2026-12-01 ;

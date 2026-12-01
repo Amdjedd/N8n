@@ -2,6 +2,13 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnement sémantique.
 
+## [Non publié]
+
+- Laboratoire : adresses des VM renseignées localement ; sonde réelle : Kali joignable, Wazuh et
+  OPNsense injoignables (réseau interne VirtualBox `LAB_LAN`) ; redirections NAT `127.0.0.1`
+  ajoutées (sans effet tant que les invités ne configurent pas leur carte NAT) ; faux positif TCP
+  des redirections VirtualBox documenté (`documentation/APPROVALS.md` §6).
+
 ## [0.4.0] — 2026-12-01 — cycle d'approbation durable et disponibilité du laboratoire
 
 ### Corrigé

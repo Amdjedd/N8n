@@ -96,6 +96,11 @@ notifié de l'état réel pour les états finaux et `blocked`.
 - Avant l'exécution d'une action approuvée : dépendances de l'action et de sa mission revérifiées ;
   avec un exécuteur réel, VM indisponible ⇒ `blocked`, action non exécutée, reprise par
   `/retry <id>` quand la VM répond ; en dry-run ⇒ simulation, `validated_real = false`.
+- **VirtualBox** : un « réseau interne » (`intnet`) n'est pas joignable depuis l'hôte, donc pas
+  depuis Docker ; utiliser une carte host-only ou une redirection NAT. Attention : une redirection
+  NAT accepte la connexion TCP côté hôte **même si l'invité ne répond pas**. Une sonde TCP sur un
+  port redirigé peut donc donner un faux « joignable ». Ne déclarer ces ports qu'après avoir obtenu
+  une vraie réponse (bannière SSH, réponse HTTP).
 - Commandes : `/lab` (état, sonde immédiate), `/retry <id>`, `/rerun <mission>` (refusée tant que
   les VM requises sont indisponibles ; `/rerun <mission> analyse` pour une analyse théorique).
   API : `GET /lab`, `POST /approvals/{id}/retry`.
