@@ -10,7 +10,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionneme
   des redirections VirtualBox documenté (`documentation/APPROVALS.md` §6).
 - Laboratoire : OPNsense joignable depuis l'orchestrateur (carte NAT configurée par le propriétaire,
   HTTP) ; compte API en lecture seule vérifié (GET : 200 pour les lectures autorisées, 403 sinon,
-  401 pour une clé invalide) ; Wazuh toujours injoignable.
+  401 pour une clé invalide).
+- Laboratoire : Wazuh joignable (v4.14.9) ; compte API en lecture seule vérifié (politique effective :
+  16 actions de lecture, aucune écriture) ; `/lab` en production : les trois VM `up`.
 
 ## [0.4.0] — 2026-12-01 — cycle d'approbation durable et disponibilité du laboratoire
 

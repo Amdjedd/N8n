@@ -25,7 +25,7 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Identité Git | ✅ | ✅ 5 commits réattribués à Amdjedd (noreply), vérifié sur GitHub | — |
 | Vérification indépendante (v0.3.0) | ✅ | ✅ 33 tests (mock) | ⚠ opérationnelle sur 10 missions réelles ; mission piégée : sans référentiel 2 justes / 6, avec référentiel 1 juste, 1 partielle, 1 fausse (avant garde-fous v0.3.2) — voir ci-dessous |
 | Cycle d'approbation (v0.4.0) | ✅ | ✅ 26 tests (simulation) + migration PostgreSQL | ✅ migration de production, #4 et M7d7bce9b0f97 débloquées, approbation et refus réels depuis Telegram après redémarrage |
-| Détection des VM du lab (v0.4.0) | ✅ | ✅ simulation (VM éteintes, multiples, reprise) | ⚠ 2026-12-01 : adresses renseignées (`config/local/lab.yaml`) ; sonde réelle (`GET /lab` en production) : Kali **joignable** (host-only, SSH vérifié), OPNsense **joignable** (redirection NAT, HTTP vérifié), Wazuh **injoignable** depuis l'hôte |
+| Détection des VM du lab (v0.4.0) | ✅ | ✅ simulation (VM éteintes, multiples, reprise) | ⚠ 2026-12-01 : adresses renseignées (`config/local/lab.yaml`) ; sonde réelle (`GET /lab` en production) : Kali, OPNsense, Wazuh **joignables** (réponse applicative vérifiée : SSH, HTTP, API) |
 | Console du workflow global (v0.3.0) | ✅ | ✅ 7 tests + instance de test visualisée | ✅ API, statuts réels et trace réelle (36 événements, 0 incohérence) ; ⚠ page vue en production par le propriétaire uniquement |
 
 ## Validé dans l'environnement cloud (Linux, Docker 29)
@@ -50,8 +50,9 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 - Console graphique : affichage en production non vu par Claude (jeton de production réservé au
   propriétaire) ; état d'activation des workflows n8n non lisible (API n8n non configurée).
 - PSScriptAnalyzer.
-- Intégrations Wazuh, OPNsense, Kali : **non validées en réel**. VM démarrées le 2026-12-01, mais Wazuh
-  et OPNsense ne sont sur aucun réseau joignable depuis l'hôte (voir § Accès au laboratoire).
+- Intégrations Wazuh, OPNsense, Kali : **non validées en réel**. Les trois VM sont joignables et les
+  comptes API en lecture vérifiés (2026-12-01, § Accès au laboratoire), mais aucune intégration ne
+  consomme encore ces API.
 
 ### Accès au laboratoire depuis l'orchestrateur (2026-12-01)
 
@@ -65,8 +66,10 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Secrets API | renouvelés par le propriétaire et inscrits par lui dans `.env` ; jamais affichés ni journalisés |
 | OPNsense, après configuration de la carte NAT par le propriétaire | **joignable** : HTTP 80 via `127.0.0.1:8081` (depuis Windows et depuis le conteneur, `host.docker.internal:8081`) ; HTTPS 443 (8443) ne répond pas |
 | Compte API OPNsense (lecture seule, propriétaire) | **valide et limité**, testé en GET uniquement : clé invalide → 401 ; `core/system/status`, `interfaces/overview/interfacesInfo`, `diagnostics/firewall/log` → 200 ; `core/firmware/status`, `firewall/alias/searchItem`, `diagnostics/interface/getInterfaceNames` → 403. Refus d'écriture **non testé** (aucune requête d'écriture envoyée) |
-| Wazuh | **toujours injoignable** depuis l'hôte : la redirection 55000 et l'ancienne redirection SSH 2222 ne reçoivent aucune réponse de l'invité ; compte API non testé |
-| Service | `/lab` en production (après redémarrage de l'orchestrateur, aucune mission en cours) : opnsense `up`, kali `up`, wazuh `down` |
+| Wazuh, après configuration de la carte NAT par le propriétaire | **joignable** : API 55000 (401 sans identifiant) et SSH 2222 via `127.0.0.1`, depuis Windows et depuis le conteneur ; Wazuh v4.14.9 |
+| Compte API Wazuh (propriétaire) | **valide, lecture seule** : identifiants invalides → 401 ; authentification → 200 ; `/agents` → 3 agents (1 actif, 2 déconnectés) ; politique effective (`/security/users/me/policies`) : 16 actions, toutes en lecture (`agent:read`, `manager:read`, `rules:read`…), **aucune** action d'écriture. Aucune requête d'écriture envoyée |
+| Service | `/lab` en production (après redémarrage de l'orchestrateur, aucune mission en cours) : wazuh `up`, opnsense `up`, kali `up` |
+| Limites | joignable ≠ intégré : l'orchestrateur ne lit pas encore les API (intégrations à développer) ; sonde `/lab` TCP seule (faux positif possible sur une redirection NAT si l'invité cesse de répondre) ; OPNsense en HTTP seulement ; certificat Wazuh auto-signé |
 - Redémarrage de Windows pendant une exécution d'action (couvert par simulation uniquement).
 
 ## Installation HP
