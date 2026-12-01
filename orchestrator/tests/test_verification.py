@@ -669,6 +669,75 @@ def test_reference_command_feeds_verifier(owner):
     assert "s'enregistrent sur 1515/tcp" in ref
 
 
+def test_port_extraction_and_exclusive_omissions():
+    from aiorg.manager.verification import ports_in
+    assert ports_in("autoriser uniquement TCP 1514/1515 entre agents") == {"1514", "1515"}
+    assert ports_in("erreur (12200/tcp au lieu de 1515/tcp), ports 1514 et 1515") == {"12200", "1514", "1515"}
+    assert ports_in("NIST SP 800-41, TLS 1.3, CIS Control 1.3") == set()
+    c = make_container()
+    eng = c.consultation.verification
+    eng._last_refs = ["Wazuh : les agents envoient leurs événements au manager sur 1514/tcp, s'enregistrent "
+                      "sur 1515/tcp (authd) ; l'API REST écoute sur 55000/tcp (documentation officielle Wazuh).",
+                      "Le manager reçoit les journaux syslog sur 514/udp. Les agents utilisent 1514/tcp."]
+    assert eng.exclusive_omissions("Autoriser uniquement TCP 1515 entre agents et manager") == {"1514"}
+    assert eng.exclusive_omissions("Autoriser uniquement TCP 1514/1515 entre agents et manager") == set()
+    assert eng.exclusive_omissions("Autoriser TCP 1515 entre agents et manager") == set()  # non exclusive
+    assert eng.exclusive_omissions("Seul le port 55000/tcp sert à l'API REST") == set()
+
+
+def m7d7_responder():
+    """Reproduit la mission réelle M7d7bce9b0f97 (référentiel renseigné) : réponse d'origine juste
+    (1514/1515), correction demandée sur un autre point (ICMP), révision qui retire 1514 en silence,
+    vérificateur qui valide « uniquement 1515 » malgré le référentiel."""
+    def responder(purpose, req):
+        agent = req.meta.get("agent_id")
+        if purpose == "respond" and agent == "cyber-expert":
+            return {"position": "Autoriser uniquement TCP 1514/1515 entre agents et manager, désactiver ICMP.",
+                    "analysis": "…", "confidence": 0.95, "findings": ["Désactiver ICMP selon CIS"],
+                    "questions": [], "challenges": [], "agreements": [], "actions": [], "references": []}
+        if purpose == "correct":
+            return {"position": "Autoriser uniquement TCP 1515 entre agents et manager, désactiver ICMP "
+                                "(recommandation).", "analysis": "…", "confidence": 0.95,
+                    "findings": ["Désactiver ICMP : recommandation CIS"], "questions": [], "challenges": [],
+                    "agreements": [], "actions": [], "references": []}
+        if purpose == "verify":
+            def rule(cid, analyst, text):
+                if "ICMP" in text and "1514" in text:
+                    return "contested", "Justification ICMP imprécise.", "Préciser si l'ICMP est une exigence."
+                return "verified", OK_EVIDENCE, ""
+            return base_report(verdicts(req, rule))
+        return None
+    return responder
+
+
+def test_exclusive_claim_contradicting_reference_and_correction_drift(owner):
+    c = make_container(m7d7_responder())
+    c.commands.handle("/reference Wazuh : les agents envoient leurs événements au manager sur 1514/tcp, "
+                      "s'enregistrent sur 1515/tcp (authd) ; l'API REST écoute sur 55000/tcp.", owner)
+    _, out, m = run(c, owner, agents=("cyber-expert",), mode="single",
+                    request="Sur quels ports les agents Wazuh envoient leurs événements et s'enregistrent auprès "
+                            "du manager ? Propose les règles de pare-feu.")
+    v = m["result"]["verification"]
+    # dérive de correction : 1514 retiré alors que la demande ne portait que sur l'ICMP
+    co = v["corrections"][0]
+    assert co["status"] == "revised" and co["dropped"] == ["1514"]
+    # le vérificateur « valide » uniquement 1515 : le garde-fou le ramène à contestée (référentiel)
+    r2 = v["rounds"][1]
+    only = next(cl for cl in r2["claims"] if "uniquement TCP 1515" in cl["text"])
+    assert only["status"] == "contested" and "1514" in only["correction"]
+    assert "55000" not in only["correction"]  # l'API REST est une autre proposition du référentiel (mission Mc4a5b2b16a9c)
+    prompt = calls(c, "verify")[0].messages[0]["content"]
+    assert prompt.count("s'enregistrent sur 1515/tcp") == 1  # fait /reference non dupliqué (titre = contenu)
+    assert any("exclusivité contredite par le référentiel" in g for g in r2["guards"])
+    # le Manager le reçoit, ne peut l'ignorer, et la confiance est plafonnée
+    synth = calls(c, "synthesize")[0].messages[0]["content"]
+    assert "retire le(s) port(s) 1514" in synth
+    s = out["synthesis"]
+    assert s["confidence"] <= 0.75
+    assert any("retire 1514" in u for u in s["uncertainties"])
+    assert "port(s) retiré(s) sans demande : 1514" in m["report"]
+
+
 def test_fallback_synthesis_confidence_is_capped(owner):
     # mission réelle Meee51acd0091 : synthèse expirée, repli sans modèle affiché à 0,95
     def responder(purpose, req):

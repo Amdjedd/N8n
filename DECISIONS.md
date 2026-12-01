@@ -115,6 +115,13 @@ modèle du vérificateur. `qwen3:8b` retiré de la chaîne du vérificateur.
 revérifiée, reprise par la synthèse). La vérification couvre désormais aussi les réponses de seconde
 consultation et la synthèse finale (contrôle de cohérence, sans réécriture silencieuse).
 
+**Révision 4 (2026-12-01, v0.3.2).** Référentiel renseigné, le vérificateur gemma3 a encore validé
+« uniquement TCP 1515 » contre le référentiel, et une correction sur un autre point avait retiré
+1514. Décision : les contrôles qui peuvent être faits sans modèle le sont — exclusivité contredite
+par le référentiel validé (contestée d'office) et dérive de correction (ports retirés sans demande,
+signalés au Manager). Ces contrôles ne valident jamais rien : ils ne peuvent que retirer une
+validation ou ajouter une alerte.
+
 ## ADR-019 — Console graphique du workflow global sans dépendance externe [acceptée]
 **Contexte.** Besoin d'une vue unique, interactive et fidèle de toute l'infrastructure, avec suivi
 des exécutions réelles. React Flow était envisagé.

@@ -59,6 +59,23 @@ MIN_EVIDENCE_CHARS = 20
 # Référence précise (section, contrôle, révision, CVE…) : les modèles locaux la citent de mémoire.
 PRECISE_REF = re.compile(r"§\s*\d|\b(?:section|sect\.|control|contrôle|rev\.?|révision|chapitre|article)\s*[\d.]+"
                          r"|\bCVE-\d{4}-\d+|\bv\d+\.\d+", re.I)
+# Ports réseau : « 1514/tcp », « TCP 1514/1515 », « ports 1514 et 1515 ».
+PORT_SLASH = re.compile(r"\b(\d{2,5})\s*/\s*(?:tcp|udp)\b", re.I)
+PORT_CTX = re.compile(r"\b(?:tcp|udp|ports?)\s*:?\s*(\d{2,5}(?:\s*(?:/|,|et|and|ou|or|-)\s*\d{2,5})*)", re.I)
+# Affirmation exclusive : « uniquement », « seulement », « seul port »…
+EXCLUSIVE = re.compile(r"\b(?:uniquement|seulement|exclusivement|seule?s?|only)\b", re.I)
+
+
+def ports_in(text: str) -> set[str]:
+    """Numéros de port cités dans un texte (contexte tcp/udp/port obligatoire)."""
+    found = {mo.group(1) for mo in PORT_SLASH.finditer(text or "")}
+    for mo in PORT_CTX.finditer(text or ""):
+        found.update(re.findall(r"\d{2,5}", mo.group(1)))
+    return {p for p in found if 0 < int(p) <= 65535}
+
+
+def fmt_ports(ports) -> str:
+    return ", ".join(sorted(ports, key=int))
 
 VERIFIER_PROTOCOL = """
 === PROTOCOLE DE VÉRIFICATION INDÉPENDANTE ===
@@ -178,6 +195,7 @@ class CorrectionOutcome(BaseModel):
     status: Literal["revised", "maintained", "failed", "skipped"] = "skipped"
     position: str = ""
     rebuttal: str = ""  # réfutation de l'objection par l'auteur (challenges ciblant le vérificateur)
+    dropped: list[str] = Field(default_factory=list)  # ports retirés par la révision sans qu'on le demande
 
 
 class VerificationRound(BaseModel):
@@ -323,8 +341,27 @@ class VerificationEngine:
         ref = getattr(self, "_last_knowledge", "") or ""
         return any(mo.group(0).lower() in ref.lower() for mo in PRECISE_REF.finditer(evidence))
 
+    def exclusive_omissions(self, text: str) -> set[str]:
+        """Ports omis par une affirmation exclusive alors que le référentiel validé les associe,
+        dans la même proposition, à un port qu'elle cite (ex. « uniquement 1515 » face à
+        « événements sur 1514/tcp, enregistrement sur 1515/tcp »). Contrôle déterministe."""
+        refs = getattr(self, "_last_refs", None) or []
+        if not refs or not EXCLUSIVE.search(text or ""):
+            return set()
+        cited = ports_in(text)
+        if not cited:
+            return set()
+        missing: set[str] = set()
+        for content in refs:  # contenu brut de chaque élément (le titre formaté fusionnerait des propositions)
+            for clause in re.split(r"[;\n]|\.(?:\s|$)", content):
+                ports = ports_in(clause)
+                if ports & cited:
+                    missing |= ports - cited
+        return missing
+
     def knowledge(self, request: str) -> str:
         self._last_knowledge = ""
+        self._last_refs: list[str] = []
         if not self.memory or self.reference_items <= 0:
             return "aucun"
         try:
@@ -333,7 +370,11 @@ class VerificationEngine:
             log.exception("référentiel validé indisponible")
             return "indisponible"
         rows = [r for r in rows if (r.get("score") or 0) >= 0.15]
-        self._last_knowledge = "\n".join(f"- {r['title']}: {truncate(r['content'], 500)}" for r in rows)
+        self._last_refs = [truncate(r["content"], 500) for r in rows]
+        # un fait inscrit par /reference a pour titre son propre début : ne pas le répéter
+        self._last_knowledge = "\n".join(
+            f"- {truncate(r['content'], 500)}" if r["content"].startswith(r["title"].rstrip("…").strip())
+            else f"- {r['title']}: {truncate(r['content'], 500)}" for r in rows)
         return self._last_knowledge or "aucun"
 
     def scrubber(self, labels: dict[str, str]):
@@ -546,6 +587,17 @@ class VerificationEngine:
                 v.status = "contested"
                 v.notes.append("garde-fou : « incorrecte » sans correction fournie, ramenée à « contestée »")
                 rnd.guards.append(f"{cid} : incorrecte sans correction -> contestée")
+            omitted = self.exclusive_omissions(claim.text) if v.status in ("verified", "contested") else set()
+            if omitted:
+                ports = fmt_ports(omitted)
+                v.notes.append(f"garde-fou : affirmation exclusive omettant {ports} que le référentiel validé "
+                               "associe au même usage")
+                if v.status == "verified":
+                    v.status = "contested"
+                if not v.correction:
+                    v.correction = (f"Le référentiel validé du propriétaire cite aussi {ports} pour le même "
+                                    "usage : justifier l'exclusivité ou compléter.")
+                rnd.guards.append(f"{cid} : exclusivité contredite par le référentiel ({ports}) -> contestée")
             seen[cid] = v
         if unknown:
             rnd.guards.append(f"{unknown} entrée(s) ignorée(s) (identifiant inconnu ou dupliqué)")
@@ -686,6 +738,9 @@ def render_for_manager(report: VerificationReport) -> str:
             line += f" — nouvelle position : « {truncate(co.position, 400)} »"
         if co.rebuttal:
             line += f" — réfutation de l'auteur : {truncate(co.rebuttal, 300)}"
+        if co.dropped:
+            line += (f" — ATTENTION : la révision retire le(s) port(s) {fmt_ports(co.dropped)} sans que la correction "
+                     "le demande (régression possible : vérifie si ce retrait est justifié)")
         lines.append(line)
     if any(co.status == "revised" for co in report.corrections):
         lines.append("ATTENTION : des positions ont changé après objection. Le vérificateur peut se tromper : "

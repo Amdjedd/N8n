@@ -455,6 +455,11 @@ class Manager:
                     f"Désaccord Manager / vérificateur sur {v.id} ({v.agent_id}) : {truncate(d.justification, 300)}")
             if v.status == "incorrect" and (d is None or d.decision in ("rejected", "uncertain")):
                 unresolved_incorrect = True
+        for co in report.corrections:
+            if co.dropped:
+                unc.append(f"[Vérification] la révision de {co.agent_id} retire {', '.join(co.dropped)} sans que la "
+                           "correction le demande : régression possible, à confirmer.")
+                synthesis.confidence = min(synthesis.confidence, 0.75)
         fc = report.final_check
         if fc is not None and fc.status != "completed":
             unc.append(f"Contrôle de cohérence de la synthèse {fc.status} ({fc.error}) : synthèse non contrôlée.")

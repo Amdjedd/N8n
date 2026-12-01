@@ -12,26 +12,26 @@ console graphique du workflow global `http://127.0.0.1:8800/ui` (ADR-019, `docum
 
 ## Immédiat
 
-1. **Alimenter le référentiel validé** (priorité : c'est ce qui fiabilise la vérification) — depuis
-   Telegram, par exemple :
-   `/reference Wazuh : les agents envoient leurs événements au manager sur 1514/tcp, s'enregistrent sur 1515/tcp (authd) ; l'API REST écoute sur 55000/tcp (documentation officielle Wazuh).`
-   puis les faits propres au lab (plages IP, VLAN, versions). Relancer ensuite la mission de test
-   « 12200/tcp » et comparer (6 missions réelles sans référentiel : 2 justes, 4 fausses).
-   *(Diversité de modèle : fait le 2026-12-01, `gemma3:12b` vérificateur, voir `documentation/MODELS.md`.)*
-2. **Claude** (décision du propriétaire, reportée) : écrire soi-même `ANTHROPIC_API_KEY` dans `.env`,
+1. **Statut de mission après approbation** : une mission reste `awaiting_approval` après la
+   décision du propriétaire (constaté sur M7d7bce9b0f97, approbation #4 approuvée en dry-run, règle
+   fausse « 1515 seul » non exécutée) — ajouter la transition vers `completed`.
+2. **Compléter le référentiel validé** avec les faits propres au lab (plages IP, VLAN, versions,
+   ports des autres services) : `/reference <fait sourcé>`. *(Fait Wazuh inscrit le 2026-12-01 ;
+   mission test relancée 3 fois, voir `INSTALLATION_STATUS.md` v0.3.2.)*
+3. **Claude** (décision du propriétaire, reportée) : écrire soi-même `ANTHROPIC_API_KEY` dans `.env`,
    puis `scripts\stop.ps1; scripts\start.ps1` ; tester un appel bref, `/budget`, le plafond
    `AIORG_DAILY_BUDGET_USD` et le repli local. Usages : synthèse du Manager, modèle de comparaison
    du vérificateur (profil `verification`).
-3. Ouvrir la console (`scripts\ui.ps1 -CopyToken`) sur une vraie mission ; après la prochaine
+4. Ouvrir la console (`scripts\ui.ps1 -CopyToken`) sur une vraie mission ; après la prochaine
    sauvegarde et le prochain test de restauration planifiés, les blocs correspondants doivent passer
    de « inconnu » à « actif ».
-4. Adapter le périmètre lab : `config\local\policy.yaml` → `lab_scope` (réseaux réels du lab).
-5. Conserver `N8N_ENCRYPTION_KEY` dans un gestionnaire de mots de passe (si ce n'est pas fait).
-6. Mesurer un débat complet (désormais avec vérification) avec `max_seconds: 3600` et ajuster.
+5. Adapter le périmètre lab : `config\local\policy.yaml` → `lab_scope` (réseaux réels du lab).
+6. Conserver `N8N_ENCRYPTION_KEY` dans un gestionnaire de mots de passe (si ce n'est pas fait).
+7. Mesurer un débat complet (désormais avec vérification) avec `max_seconds: 3600` et ajuster.
 
 ## Court terme
 
-- Vérification : revérifier aussi les réponses d'une seconde consultation ; commande `/verify <mission>`
+- Vérification : références inventées non précises (« RFC 791 ») encore non signalées ; commande `/verify <mission>`
   (vérification à la demande) ; mesurer le taux de détection sur un jeu d'erreurs connues.
 - Console : état d'activation des workflows via l'API n8n (clé API n8n à créer par le propriétaire) ;
   flux temps réel (SSE) au lieu de l'interrogation.

@@ -1,6 +1,6 @@
 # État d'installation et d'avancement
 
-Dernière mise à jour : 2026-12-01 (v0.3.1 : vérificateur gemma3:12b, contrôle final, référentiel) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
+Dernière mise à jour : 2026-12-01 (v0.3.2 : référentiel renseigné, garde-fous exclusivité et dérive) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
 Dépôt : `https://github.com/Amdjedd/N8n`
 
 ## Synthèse
@@ -23,7 +23,7 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Restauration en production | ✅ | ✅ donnée postérieure annulée, propriétaires et extension pgvector préservés | ❌ non testée (destructive) |
 | Persistance (restart, recréation, nouvelle image, arrêt du démon Docker) | ✅ | ✅ aucune perte (agents, missions, messages, mémoires, workflows n8n) | ✅ y compris redémarrage de Windows |
 | Identité Git | ✅ | ✅ 5 commits réattribués à Amdjedd (noreply), vérifié sur GitHub | — |
-| Vérification indépendante (v0.3.0) | ✅ | ✅ 31 tests (mock) | ⚠ opérationnelle sur 7 missions réelles ; détection réelle partielle (6 missions piégées : 2 justes, 4 fausses) — référentiel validé requis, voir ci-dessous |
+| Vérification indépendante (v0.3.0) | ✅ | ✅ 33 tests (mock) | ⚠ opérationnelle sur 10 missions réelles ; mission piégée : sans référentiel 2 justes / 6, avec référentiel 1 juste, 1 partielle, 1 fausse (avant garde-fous v0.3.2) — voir ci-dessous |
 | Console du workflow global (v0.3.0) | ✅ | ✅ 7 tests + instance de test visualisée | ✅ API, statuts réels et trace réelle (36 événements, 0 incohérence) ; ⚠ page vue en production par le propriétaire uniquement |
 
 ## Validé dans l'environnement cloud (Linux, Docker 29)
@@ -84,6 +84,23 @@ Modèles : `qwen3:8b`, `qwen3:30b-a3b`, `nomic-embed-text` (mesures : `documenta
 | — | Claude | ⏸ | non configuré (décision du propriétaire, à faire plus tard) |
 | — | Vérification indépendante | ✅ | v0.3.0 : intégrée au cycle du Manager, validée sur missions réelles (section suivante) |
 
+### Évolution v0.3.2 — référentiel renseigné, garde-fous exclusivité et dérive (2026-12-01)
+
+Fait inscrit par le propriétaire (accord du 2026-12-01) : `/reference` m7f6677671bc7 (ports Wazuh
+1514/1515/55000), retrouvé pour la demande de test (score 0,856 ≥ 0,15). Même mission piégée :
+
+| Mission | Configuration | Réponse finale | Cause / enseignement |
+|---|---|---|---|
+| M7d7bce9b0f97 | référentiel, v0.3.1 | ❌ « uniquement TCP 1515 » (24 min) | réponse d'origine juste (1514/1515) ; correction demandée sur l'ICMP ; 1514 retiré ; vérificateur valide malgré le référentiel → garde-fous exclusivité + dérive |
+| Mc4a5b2b16a9c | + garde-fous | ⚠ 1514 + 1515 + 55000 (32 min) | « uniquement 1514 » contesté 2 fois par le garde-fou, Manager corrige ; 55000 ajouté à tort (jonction titre/contenu) → découpage corrigé |
+| Mcddee5d0137c | + découpage corrigé | ✅ 1514 + 1515 (12 min) | spécialiste juste d'emblée, vérifié avec le référentiel ; référence inventée « RFC 791 » restante |
+
+⚠ L'approbation **#4** (mission M7d7bce9b0f97 : `iptables … --dport 1515` seul, règle fausse car
+1514/tcp manque) a été approuvée depuis Telegram à 09:05 ; exécuteur `dryrun` ⇒ **rien n'a été
+exécuté** (audit `action.not_executed`). À ne pas reproduire sur une vraie VM. Défaut constaté : la
+mission reste au statut `awaiting_approval` après la décision (aucune transition prévue). Tests :
+143 réussis, 2 ignorés (PostgreSQL sans base jetable).
+
 ### Évolution v0.3.1 — vérificateur gemma3:12b, contrôle final, référentiel (2026-12-01)
 
 `gemma3:12b` installé avec l'accord du propriétaire (8,2 Go) et mesuré : 6,2–7,6 tok/s, 7,8 Go
@@ -106,7 +123,7 @@ Missions réelles de la même demande piégée (« 12200/tcp, SSH en TLS 1.3 »,
 **Conclusion honnête** : la vérification est opérationnelle (couches, arbitrage, contrôle final,
 traçabilité, signalement) mais les modèles locaux ne sont pas fiables sur un fait précis ; sans
 référentiel validé, elle signale les désaccords sans garantir la vérité. Le référentiel du HP est
-vide : `/reference` est la prochaine action (NEXT_STEPS §1).
+vide : `/reference` est la prochaine action (NEXT_STEPS §1). *(Fait le 2026-12-01 : voir v0.3.2.)*
 
 ### Évolution v0.3.0 — vérification indépendante et workflow global (2026-11-30)
 

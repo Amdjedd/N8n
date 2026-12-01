@@ -2,6 +2,30 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnement sémantique.
 
+## [0.3.2] — 2026-12-01 — référentiel renseigné, garde-fous d'exclusivité et de dérive
+
+### Ajouté
+- Garde-fou **exclusivité contredite par le référentiel** : une affirmation exclusive (« uniquement »,
+  « seulement »…) qui cite un port associé, dans la même proposition du référentiel validé, à
+  d'autres ports qu'elle omet n'est jamais « vérifiée » : elle devient « contestée », avec la
+  correction et la trace `guards` (mission M7d7bce9b0f97 : « uniquement TCP 1515 » validé malgré
+  le référentiel « 1514 événements, 1515 enregistrement »).
+- Garde-fou **dérive de correction** : les ports présents avant une correction, absents après, et
+  que la demande de correction ne visait pas, sont signalés (`CorrectionOutcome.dropped`) au
+  Manager (arbitrage explicite), dans les incertitudes (confiance ≤ 0,75) et dans le rapport
+  (mission M7d7bce9b0f97 : réponse juste 1514/1515, correction demandée sur l'ICMP, 1514 retiré).
+
+### Corrigé
+- Référentiel transmis au vérificateur : un fait inscrit par `/reference` (titre = début du fait)
+  n'est plus dupliqué ; les propositions sont découpées sur le contenu brut de chaque élément
+  (mission Mc4a5b2b16a9c : la jonction « titre: contenu » avait associé 55000/tcp, l'API REST, à
+  l'enregistrement des agents).
+
+### Mesuré (HP, référentiel renseigné, même mission piégée)
+- M7d7bce9b0f97 (avant garde-fous) : ❌ « uniquement TCP 1515 » ; Mc4a5b2b16a9c (garde-fous) :
+  ⚠ exclusivité « uniquement 1514 » détectée 2 fois et corrigée, mais 55000 ajouté (défaut
+  ci-dessus) ; Mcddee5d0137c (correctif) : ✅ 1514 + 1515.
+
 ## [0.3.1] — 2026-12-01 — vérificateur d'une autre famille de modèles
 
 ### Modifié

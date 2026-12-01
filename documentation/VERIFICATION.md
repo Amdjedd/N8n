@@ -74,7 +74,14 @@ hypothèses présentées comme des faits, informations manquantes, demandes de c
   référentiel validé ⇒ note « citée de mémoire par le modèle, non vérifiée » (le verdict est
   conservé mais signalé : les modèles locaux n'ont aucun accès documentaire) ;
 - sortie tronquée (limite de tokens) ⇒ verdicts complets récupérés, troncature signalée, le reste
-  « non examiné ».
+  « non examiné » ;
+- **affirmation exclusive contredite par le référentiel** (v0.3.2) : « uniquement / seulement /
+  seul… » + un port que le référentiel validé associe, dans la même proposition, à d'autres ports
+  qu'elle omet ⇒ jamais « vérifiée » : **contestée**, correction indiquant les ports omis
+  (ex. « uniquement TCP 1515 » face à « événements sur 1514/tcp, enregistrement sur 1515/tcp ») ;
+- **dérive de correction** (v0.3.2) : un port présent avant la correction, absent après, que la
+  demande ne visait pas ⇒ signalé au Manager (« régression possible »), ajouté aux incertitudes,
+  confiance ≤ 0,75, mentionné dans le rapport.
 
 ## 4 bis. Arbitrage aveugle des objections (`blind_arbitration`)
 
@@ -208,6 +215,22 @@ reste humaine.
 **Remède : le référentiel validé.** Les faits établis par le propriétaire (`/reference <fait>`) sont
 fournis au vérificateur comme seule source de vérité, avant toute connaissance des modèles. Les
 faits récurrents du lab (ports, adresses, versions, règles) doivent y être inscrits.
+
+**Avec le référentiel renseigné** (fait Wazuh inscrit par `/reference`, retrouvé avec un score de
+0,856) : le vérificateur cite bien le référentiel, mais un modèle ne l'applique pas toujours
+(« uniquement TCP 1515 » vérifié alors que sa propre preuve cite 1514). D'où les deux garde-fous
+déterministes de v0.3.2 (§4) : ils ne dépendent pas du jugement du modèle.
+
+| Mission | Configuration | Réponse finale |
+|---|---|---|
+| M7d7bce9b0f97 | référentiel, sans garde-fous | ❌ « uniquement TCP 1515 » (1514 retiré par une correction portant sur l'ICMP) |
+| Mc4a5b2b16a9c | + exclusivité et dérive | ⚠ « uniquement 1514 » détecté et corrigé, mais 55000 ajouté (défaut de découpage, corrigé) |
+| Mcddee5d0137c | + correctif de découpage | ✅ 1514 + 1515, 12200 rejeté, SSH ≠ TLS |
+
+Le succès de Mcddee5d0137c vient d'un spécialiste juste dès le départ : les garde-fous n'y ont pas
+été sollicités. Leur efficacité réelle est établie par Mc4a5b2b16a9c (exclusivité détectée deux
+fois, correction obtenue) et par les tests. Des références inventées subsistent (« RFC 791 »,
+« [propriétaire], 2023 ») : elles sont signalées quand elles sont précises, pas toujours sinon.
 
 ## 11. Résultats réels (HP, 2026-11-30)
 

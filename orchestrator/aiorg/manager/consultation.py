@@ -21,7 +21,7 @@ from ..models import AgentResponse, MessageType, Subtask
 from ..registry.registry import AgentRegistry
 from ..routing.providers.base import LLMResult
 from ..routing.router import ModelRouter, NoModelAvailable
-from .verification import (Claim, CorrectionOutcome, VerificationEngine, VerificationRound)
+from .verification import (ports_in, Claim, CorrectionOutcome, VerificationEngine, VerificationRound)
 
 log = logging.getLogger("aiorg.consultation")
 UNAVAILABLE = "(indisponible : aucun modèle n'a répondu)"
@@ -300,9 +300,14 @@ class ConsultationEngine:
             changed = (revised.position.strip() != prev.position.strip()
                        or [f.strip() for f in revised.findings] != [f.strip() for f in prev.findings])
             rebuttal = "; ".join(c.point for c in revised.challenges if c.target == self.verification.verifier_id)
+            # dérive de correction : ports présents avant, absents après, que la demande ne visait pas
+            dropped = (ports_in(" ".join([prev.position, *prev.findings]))
+                       - ports_in(" ".join([revised.position, *revised.findings]))
+                       - ports_in(cr.request))
             outcomes.append(CorrectionOutcome(agent_id=cr.agent_id, claim_ids=cr.claim_ids,
                                               status="revised" if changed else "maintained",
-                                              position=revised.position[:600], rebuttal=rebuttal[:600]))
+                                              position=revised.position[:600], rebuttal=rebuttal[:600],
+                                              dropped=sorted(dropped, key=int)))
             revised.challenges = [c for c in revised.challenges if c.target != self.verification.verifier_id]
             responses[cr.agent_id] = revised
         for cr in rnd.correction_requests[max(0, limit):]:

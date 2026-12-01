@@ -134,7 +134,9 @@ def render_verification(v: VerificationReport | None, synthesis: Synthesis) -> l
         out += ["", "Informations manquantes :", _bullets(v.missing_information)]
     if v.corrections:
         out += ["", "Corrections demandées aux auteurs :"]
-        out += [f"- {co.agent_id} ({', '.join(co.claim_ids)}) : {OUTCOME_FR[co.status]}" for co in v.corrections]
+        out += [f"- {co.agent_id} ({', '.join(co.claim_ids)}) : {OUTCOME_FR[co.status]}"
+                + (f" — ⚠ port(s) retiré(s) sans demande : {', '.join(co.dropped)}" if co.dropped else "")
+                for co in v.corrections]
     fc = v.final_check
     if fc is not None:
         out += ["", "**Contrôle de cohérence de la synthèse** (conclusions du Manager vérifiées après la synthèse) :"]
