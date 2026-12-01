@@ -35,7 +35,13 @@ vérificateur ne voit jamais les conclusions du Manager, qui n'existent pas enco
 | Protocole contradictoire par affirmation, preuve exigée | pas de « tout est correct » global | `VERIFIER_PROTOCOL` |
 | Diversité de modèle configurable | modèle différent des auteurs si disponible | `verification.model_diversity`, profil `verification` |
 
-**Limite assumée (2026-11-30).** Les modèles locaux installés sont de la même famille (Qwen3) :
+**Mise à jour (2026-12-01) : diversité atteinte.** `gemma3:12b` (famille Gemma) vérifie les
+affirmations des spécialistes Qwen3, et l'arbitre aveugle (qwen3:30b-a3b) est un autre modèle que le
+vérificateur (`model_diversity: prefer`). Choix fondé sur un banc à vérité connue
+(`documentation/MODELS.md`) : 9,5/10 et aucune fausse accusation, contre une fausse accusation dans
+2 essais sur 3 pour qwen3:30b-a3b.
+
+**Historique (2026-11-30).** Les modèles locaux installés étaient de la même famille (Qwen3) :
 le vérificateur utilise `qwen3:30b-a3b`, comme les spécialistes. L'indépendance repose donc sur le
 contexte, l'anonymisation, le protocole et les garde-fous, pas sur un modèle différent. Le rapport
 l'indique (« même modèle que les auteurs : oui »). Pour une diversité réelle : un modèle d'une autre
@@ -91,6 +97,21 @@ seulement s'il confirme l'objection, sinon il maintient sa position et la réfut
 Côté Manager, toute position modifiée après objection supprime le raccourci « single » : le Manager
 voit la version d'origine, l'objection, l'arbitrage, la version révisée et la réfutation, et doit
 arbitrer explicitement.
+
+## 4 ter. Erreurs introduites APRÈS la vérification (`final_check`)
+
+Constat réel (mission M7cc0071c546d) : la vérification avait validé « enregistrement sur 1515/tcp » ;
+une **seconde consultation** (non revérifiée) a affirmé « 1515 réservé à l'API », et la synthèse
+finale a conclu « autoriser uniquement 1514 » (confiance 0,95). Désormais :
+
+1. les réponses de seconde consultation passent par un **tour de vérification** (avec arbitrage
+   aveugle) avant la nouvelle synthèse ;
+2. **contrôle de cohérence de la synthèse** : résumé, constats consolidés et recommandations du
+   Manager sont vérifiés comme affirmations anonymes (« Synthèse »), confrontés aux constats établis
+   pendant la mission (fournis comme référence « à confronter, pas à recopier ») ; arbitrage aveugle
+   des verdicts « incorrecte ». Rien n'est réécrit en silence : chaque conclusion incorrecte ou
+   contestée devient une incertitude « [Contrôle final] », plafonne la confiance (0,6 / 0,75) et
+   rend le verdict « négatif » ; section dédiée dans le rapport.
 
 ## 5. Verdict
 
@@ -154,9 +175,10 @@ rapport du vérificateur lui-même (jamais réécrite par le Manager), avec la d
 | `max_corrections` | `3` | auteurs sollicités |
 | `reverify_after_correction` | `true` | tour de revérification |
 | `blind_arbitration` | `true` | arbitrage aveugle des verdicts « incorrecte » avant correction |
+| `final_check` | `true` | revérification des secondes consultations + contrôle de cohérence de la synthèse |
 | `reference_items` | `4` | connaissances validées fournies |
 | `anonymize_authors` | `true` | anonymisation |
-| `model_diversity` | `off` | `prefer` : éviter le modèle des auteurs si un autre est installé |
+| `model_diversity` | `prefer` | vérificateur ≠ modèle des auteurs, arbitre ≠ modèle du vérificateur (si installé) |
 
 Profil modèle : `config/models.yaml` → `profiles.verification`.
 
@@ -166,11 +188,26 @@ Profil modèle : `config/models.yaml` → `profiles.verification`.
   HP, compter quelques minutes supplémentaires par mission (mesures : `documentation/MODELS.md`).
 - Le vérificateur reste un modèle de langage : il peut se tromper ou ignorer une erreur. Les
   garde-fous empêchent la validation sans preuve, pas l'erreur du vérificateur lui-même.
-- Une seconde consultation postérieure à la vérification n'est pas revérifiée (signalé dans le
-  rapport).
+- Coût du contrôle final : +1 appel du vérificateur (~2 min avec gemma3:12b), +1 par seconde
+  consultation.
 - Constat réel : les auteurs tendent à adopter l'objection du vérificateur sans contre-examen
   (complaisance du modèle) ; une objection elle-même excessive peut donc se propager. La décision
   du Manager et la vôtre restent nécessaires.
+
+## 10 bis. Ce que la vérification ne peut pas garantir (constat du 2026-12-01)
+
+Sur 6 missions réelles de la même demande (ports Wazuh, prémisse fausse 12200/tcp), la réponse
+finale a été juste 2 fois et fausse 4 fois (dont 1 synthèse de repli). Chaque couche
+(spécialiste, vérificateur qwen3 ou gemma3, arbitre, Manager) s'est trompée au moins une fois sur le
+même fait (1515/tcp = enregistrement), et une vérification erronée a parfois entraîné l'auteur dans
+l'erreur. **Plusieurs modèles faillibles qui se contrôlent ne produisent pas de vérité.** Ce que la
+vérification apporte de façon fiable : la traçabilité, la détection d'une partie des erreurs, la
+signalisation des désaccords (verdict « négatif », incertitudes, confiance plafonnée) — la décision
+reste humaine.
+
+**Remède : le référentiel validé.** Les faits établis par le propriétaire (`/reference <fait>`) sont
+fournis au vérificateur comme seule source de vérité, avant toute connaissance des modèles. Les
+faits récurrents du lab (ports, adresses, versions, règles) doivent y être inscrits.
 
 ## 11. Résultats réels (HP, 2026-11-30)
 

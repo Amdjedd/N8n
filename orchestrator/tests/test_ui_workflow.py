@@ -56,7 +56,7 @@ def test_graph_is_one_connected_global_workflow():
         adj[e["source"]].add(e["target"])
         adj[e["target"]].add(e["source"])
     for model, parent in (("model:qwen3:30b-a3b", "ollama"), ("model:qwen3:8b", "ollama"),
-                          ("model:nomic-embed-text", "embeddings")):
+                          ("model:nomic-embed-text", "embeddings"), ("model:gemma3:12b", "ollama")):
         adj[model].add(parent)
         adj[parent].add(model)
     seen, todo = set(), ["telegram_bot"]

@@ -311,7 +311,8 @@ def test_blind_arbitration_overturns_wrong_objection(owner):
     assert calls(c, "correct") == []
     purposes = [p for p, _ in c.router.providers["mock"].calls]
     assert purposes.index("arbitrate") > purposes.index("verify") and "synthesize" in purposes
-    types = [x["type"] for x in c.bus.history(mid)]
+    hist = [x for x in c.bus.history(mid) if not (x["payload"] or {}).get("final_check")]
+    types = [x["type"] for x in hist]
     assert types.count("verify") == 2 and types.count("verification") == 2  # vérification + arbitrage
 
 
@@ -449,6 +450,35 @@ def test_verifier_context_is_isolated_and_anonymized(owner):
     assert req.meta["agent_id"] == "verifier"
 
 
+def test_model_diversity_verifier_and_arbiter_use_other_models(owner):
+    """prefer : vérificateur ≠ modèle des auteurs, arbitre ≠ modèle du vérificateur."""
+    from aiorg.routing.providers.base import LLMResult
+
+    class Named(MockProvider):
+        def __init__(self, responder):
+            super().__init__(responder)
+
+        def generate(self, model, req):
+            r = super().generate(model, req)
+            return LLMResult(text=r.text, provider="ollama", model=model, tokens_in=1, tokens_out=1)
+
+    resp = enrollment_responder(arbiter_picks_original=True)
+    prov = Named(resp)
+    c = make_container(providers={"ollama": prov})
+    c.router.cfg["profiles"]["analysis"]["chain"] = ["ollama/qwen3:30b-a3b"]
+    c.router.cfg["profiles"]["verification"]["chain"] = ["ollama/qwen3:30b-a3b", "ollama/gemma3:12b"]
+    c.consultation.verification.model_diversity = "prefer"
+    mid, _, m = run(c, owner, agents=("cyber-expert",), mode="single")
+    used = {(p, r.meta.get("agent_id")): None for p, r in prov.calls}
+    msgs = {x["type"] + ("-arb" if (x["payload"] or {}).get("kind") == "arbitration" else ""): x["model"]
+            for x in c.bus.history(mid) if x["type"] in ("response", "verification")}
+    assert msgs["response"] == "ollama/qwen3:30b-a3b"
+    assert msgs["verification"] == "ollama/gemma3:12b"        # vérificateur : autre famille
+    assert msgs["verification-arb"] == "ollama/qwen3:30b-a3b"  # arbitre : autre modèle que le vérificateur
+    v = m["result"]["verification"]
+    assert v["same_model_as_authors"] is False and used
+
+
 def test_model_diversity_preference_in_router():
     from aiorg.routing.router import ModelRouter
 
@@ -509,9 +539,13 @@ def test_verification_traceability(owner):
     c = make_container(wazuh_responder())
     mid, out, m = run(c, owner)
     hist = c.bus.history(mid)
-    vreq = [x for x in hist if x["type"] == "verify" and not x["payload"].get("arbitration")]
-    vres = [x for x in hist if x["type"] == "verification" and x["payload"].get("kind") != "arbitration"]
+    vreq = [x for x in hist if x["type"] == "verify" and not x["payload"].get("arbitration")
+            and not x["payload"].get("final_check")]
+    vres = [x for x in hist if x["type"] == "verification" and x["payload"].get("kind") != "arbitration"
+            and not x["payload"].get("final_check")]
     assert len(vreq) == 2 and len(vres) == 2  # tour 1 + revérification
+    fin = [x for x in hist if x["type"] == "verify" and x["payload"].get("final_check")]
+    assert len(fin) == 1  # contrôle de cohérence de la synthèse
     arb = [x for x in hist if x["type"] == "verification" and x["payload"].get("kind") == "arbitration"]
     assert len(arb) == 1 and arb[0]["payload"]["arbitration"][0]["outcome"] == "correction"
     assert vreq[0]["sender"] == "manager" and vreq[0]["recipient"] == "verifier"
@@ -535,6 +569,121 @@ def test_verification_disabled_is_reported(owner):
     _, out, m = run(c, owner)
     assert m["result"]["verification"]["status"] == "disabled"
     assert any("non effectuée" in u for u in out["synthesis"]["uncertainties"])
+
+
+def test_truncated_specialist_json_is_salvaged_not_used_raw():
+    # mission réelle Me9304a9f797c : réponse coupée à 4096 tokens => JSON brut pris pour la position
+    from aiorg.agents.runtime import salvage_agent_json
+
+    raw = ('{\n"position": "Autoriser 1514/tcp et 1515/tcp ; la doc \\"interne\\" est fausse.",\n'
+           '"analysis": "1. Documentation erronée",\n"confidence": 0.8,\n'
+           '"findings": ["1514/tcp : événements", "1515/tcp : enregistrement", "SSH utilise son pro')
+    d = salvage_agent_json(raw)
+    assert d["position"].startswith("Autoriser 1514/tcp") and '"interne"' in d["position"]
+    assert d["findings"] == ["1514/tcp : événements", "1515/tcp : enregistrement"]
+    assert d["confidence"] == "0.8" and "tronquée" in d["analysis"]
+    assert salvage_agent_json("réflexion sans JSON") is None
+
+
+def test_empty_correction_keeps_previous_position(owner):
+    base = wazuh_responder()
+
+    def responder(purpose, req):
+        if purpose == "correct":
+            return ""  # budget entièrement consommé par la réflexion : contenu vide
+        return base(purpose, req)
+
+    c = make_container(responder)
+    _, _, m = run(c, owner)
+    v = m["result"]["verification"]
+    assert v["corrections"][0]["status"] == "failed"
+    assert any("12200" in cl["text"] for cl in v["final_claims"])  # position précédente conservée
+
+
+def test_error_after_verification_is_caught(owner):
+    """Mission réelle M7cc0071c546d : une seconde consultation introduit « 1515 réservé à l'API »,
+    la synthèse finale en déduit « autoriser uniquement 1514 ». Les deux sont désormais contrôlés."""
+    state = {"synth": 0}
+
+    def responder(purpose, req):
+        content = req.messages[0]["content"] if req.messages else ""
+        if purpose == "respond" and "Seconde consultation" in content:
+            return {"position": "Le port 1515/tcp est réservé à l'API Wazuh.", "analysis": "…", "confidence": 0.9,
+                    "findings": [], "questions": [], "challenges": [], "agreements": [], "actions": [],
+                    "references": []}
+        if purpose == "respond":
+            return {"position": "Autoriser 1514/tcp (événements) et 1515/tcp (enregistrement).", "analysis": "…",
+                    "confidence": 0.8, "findings": [], "questions": [], "challenges": [], "agreements": [],
+                    "actions": [], "references": []}
+        if purpose == "verify":
+            def rule(cid, a, t):
+                if "réservé à l'API" in t or "uniquement 1514" in t:
+                    return "incorrect", "1515/tcp sert à l'enregistrement des agents.", "1515/tcp : enregistrement ; API : 55000/tcp"
+                return "verified", OK_EVIDENCE, ""
+            return base_report(verdicts(req, rule))
+        if purpose == "synthesize":
+            state["synth"] += 1
+            second = [{"agent_id": "cyber-expert", "question": "Quel est le rôle de 1515 ?"}] if state["synth"] == 1 else []
+            return {"summary": "Autoriser uniquement 1514/tcp ; 1515/tcp est réservé à l'API.",
+                    "consolidated_findings": ["Autoriser uniquement 1514/tcp entre agents et manager"],
+                    "contradictions": [], "arbitration": "", "recommendations": [], "uncertainties": [],
+                    "confidence": 0.95, "second_consultation": second, "verification_disposition": []}
+        return None
+
+    c = make_container(responder)
+    mid, out, m = run(c, owner, agents=("cyber-expert",), mode="consult")
+    v = m["result"]["verification"]
+    # 1. la réponse de seconde consultation a été revérifiée (tour dédié)
+    assert any("réservé à l'API" in cl["text"] for r in v["rounds"][1:] for cl in r["claims"])
+    assert "non revérifiées" not in v["reason"]
+    # 2. la synthèse finale a été contrôlée et son erreur signalée
+    fc = v["final_check"]
+    assert fc and fc["status"] == "completed"
+    assert any(cl["status"] == "incorrect" and "uniquement 1514" in cl["text"] for cl in fc["claims"])
+    syn = out["synthesis"]
+    assert any(u.startswith("[Contrôle final]") and "uniquement 1514" in u for u in syn["uncertainties"])
+    assert syn["confidence"] <= 0.6 and v["verdict"] == "négatif"
+    assert "Contrôle de cohérence de la synthèse" in m["report"]
+    # le vérificateur a reçu les constats établis, sans être invité à les recopier
+    final_req = [r for p, r in c.router.providers["mock"].calls if p == "verify"][-1]
+    # seules les affirmations vérifiées servent de référence, jamais les corrections du vérificateur
+    # (ici toutes les affirmations restantes de l'auteur sont fausses : aucune référence fournie)
+    assert "jugée INCORRECTE" not in final_req.messages[0]["content"]
+    assert "API : 55000/tcp" not in final_req.messages[0]["content"]
+    tr_types = [e["type"] for e in __import__("aiorg.ui.trace", fromlist=["build_trace"]).build_trace(c, mid)["events"]]
+    assert "final_check" in tr_types
+
+
+def test_reference_command_feeds_verifier(owner):
+    c = make_container()
+    fact = ("Wazuh : les agents envoient leurs événements au manager sur 1514/tcp et s'enregistrent sur "
+            "1515/tcp ; l'API REST écoute sur 55000/tcp (documentation officielle Wazuh).")
+    r = c.commands.handle(f"/reference {fact}", owner)
+    assert "Ajouté au référentiel validé" in r.text
+    assert "1515/tcp" in c.commands.handle("/reference", owner).text
+    assert "Refusé" in c.commands.handle(f"/reference {fact}", Actor.agent("verifier")).text
+    assert any(e["event"] == "memory.reference.added" for e in c.audit.tail(5))
+    run(c, owner, request="Sur quels ports les agents Wazuh envoient leurs événements et s'enregistrent auprès du manager ?")
+    content = calls(c, "verify")[0].messages[0]["content"]
+    ref = content.split("RÉFÉRENTIEL VALIDÉ PAR LE PROPRIÉTAIRE")[1]
+    assert "s'enregistrent sur 1515/tcp" in ref
+
+
+def test_fallback_synthesis_confidence_is_capped(owner):
+    # mission réelle Meee51acd0091 : synthèse expirée, repli sans modèle affiché à 0,95
+    def responder(purpose, req):
+        if purpose == "synthesize":
+            return "sortie tronquée sans JSON"
+        if purpose == "respond":
+            out = MockProvider()._respond(req)
+            out["confidence"] = 0.95
+            return out
+        return None
+
+    c = make_container(responder)
+    _, out, m = run(c, owner)
+    syn = out["synthesis"]
+    assert syn["summary"].startswith("Synthèse automatique") and syn["confidence"] <= 0.5
 
 
 def test_budget_exhaustion_before_verification_is_reported(owner):

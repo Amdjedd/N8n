@@ -43,6 +43,7 @@ HELP = """Commandes disponibles
 • /approve [id] [code] · /reject [id]
 • /killswitch — ARRÊT D'URGENCE · /resume — reprise
 • /budget — coûts · /memory <requête> — rechercher · /validate <mission> — valider un rapport
+• /reference <fait> — ajouter un fait établi au référentiel du vérificateur · /reference — liste
 • /health — état des services"""
 
 
@@ -482,6 +483,27 @@ class CommandService:
         return Reply("\n".join(f"• [{h['scope']}/{h['kind']}{' ✓' if h['validated'] else ''}] "
                                f"{truncate(h['title'], 60)} ({h['score']:.2f}) — {truncate(h['content'], 160)}"
                                for h in hits))
+
+    def cmd_reference(self, arg: str, actor: Actor) -> Reply:
+        """Référentiel validé : faits établis par le propriétaire, fournis au vérificateur indépendant
+        comme seule source de vérité (les modèles locaux se trompent sur des faits précis)."""
+        if actor.kind != "owner":
+            raise PermissionDenied("seul le propriétaire alimente le référentiel validé")
+        text = arg.strip()
+        if not text:
+            rows = [r for r in self.memory.recent(scope="collective", limit=200)
+                    if r["validated"] and r["kind"] == "knowledge"][:15]
+            lines = ["Référentiel validé (fourni au vérificateur) :"]
+            lines += [f"• {r['id']} — {truncate(r['title'], 200)}" for r in rows] or ["(vide)"]
+            lines.append("Ajouter : /reference <fait établi et sourcé>")
+            return Reply("\n".join(lines))
+        if len(text) < 15:
+            return Reply("Fait trop court : formulez-le complètement, avec sa source si possible.")
+        mid = self.memory.add("collective", "knowledge", text, title=truncate(text, 280, ""),
+                              tags=["reference"], validated=True)
+        self.audit.record(actor.label, "memory.reference.added", {"memory_id": mid, "chars": len(text)})
+        return Reply(f"✅ Ajouté au référentiel validé ({mid}). Le vérificateur l'utilisera lorsque la "
+                     "demande d'une mission s'y rapporte.")
 
     def cmd_validate(self, arg: str, actor: Actor) -> Reply:
         n = self.manager.validate_report(arg.strip(), actor)

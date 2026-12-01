@@ -128,6 +128,11 @@ def build_trace(c: Any, mission_id: str) -> dict[str, Any] | None:
             n = len(p.get("claims") or [])
             edges = ["verify_engine>verifier"] + (["corrections>verify_engine"] if rnd > 1 else
                                                    ["consult>verify_engine", "memory>verify_engine"])
+            if p.get("final_check"):
+                events.append(_ev(x["created_at"], "final_check", f"Contrôle de cohérence de la synthèse : {n} conclusion(s)",
+                                  ["manager_synth", "verify_engine", "verifier"],
+                                  ["manager_synth>verify_engine", "verify_engine>verifier"], content, **base))
+                continue
             events.append(_ev(x["created_at"], "verify", f"Vérification indépendante (tour {rnd}) : {n} affirmation(s)",
                               ["verify_engine", "verifier"] + (["corrections"] if rnd > 1 else []), edges,
                               content, round=rnd, **base))

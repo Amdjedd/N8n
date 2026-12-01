@@ -229,6 +229,7 @@ class Manager:
                    debate: dict[str, Any] | None, plan: MissionPlan,
                    verification: VerificationReport | None = None) -> Synthesis:
         had_challenges = bool(debate and any(debate.get("challenges_by_round", [])))
+        m.synth_llm = False
         # raccourci « single » seulement si la vérification est conforme ET qu'aucune position n'a
         # changé après une objection (le Manager doit arbitrer tout changement : ADR-018)
         verified_ok = verification is None or (verification.verdict == "conforme" and not any(
@@ -266,7 +267,9 @@ class Manager:
                 agent_id="manager")
             data = extract_json(res.text)
             if data:
-                return Synthesis.model_validate(data)
+                syn = Synthesis.model_validate(data)
+                m.synth_llm = True
+                return syn
         except (NoModelAvailable, ValueError) as exc:
             log.warning("synthèse LLM impossible (%s) : repli déterministe", exc)
         return self.fallback_synthesis(responses, debate)
@@ -340,6 +343,61 @@ class Manager:
         return responses, report
 
     @staticmethod
+    def _next_claim_index(report: VerificationReport) -> int:
+        ids = [c.id for r in report.rounds for c in r.claims]
+        if report.final_check:
+            ids += [c.id for c in report.final_check.claims]
+        return 1 + max((int(i[1:]) for i in ids if i[1:].isdigit()), default=0)
+
+    def reverify_second_consultation(self, m: MissionContext, mission: dict[str, Any],
+                                     responses: dict[str, AgentResponse], report: VerificationReport,
+                                     asked: list[str]) -> None:
+        eng = self.consultation.verification
+        if report.status != "completed" or not eng.enabled:
+            report.reason = (report.reason + " ; " if report.reason else "") + \
+                "seconde consultation postérieure à la vérification (réponses non revérifiées)"
+            return
+        self.events.publish("verification.started", {"mission_id": m.mission_id, "round": len(report.rounds) + 1})
+        rnd, _ = self.consultation.verify(m, mission["request"], responses, [], round_no=len(report.rounds) + 1,
+                                          only_agents=asked, start=self._next_claim_index(report))
+        report.rounds.append(rnd)
+        if rnd.status == "completed":
+            VerificationEngine.merge(report)
+        else:
+            report.reason = (report.reason + " ; " if report.reason else "") + \
+                f"revérification de la seconde consultation {rnd.status} ({rnd.error})"
+        report.compute_verdict()
+
+    def final_check(self, m: MissionContext, mission: dict[str, Any], synthesis: Synthesis,
+                    report: VerificationReport) -> None:
+        """Le vérificateur contrôle les conclusions de la synthèse comme des affirmations anonymes,
+        confrontées aux constats établis pendant la mission. Rien n'est réécrit : les problèmes
+        deviennent incertitudes et plafonnent la confiance (apply_verification_guard)."""
+        eng = self.consultation.verification
+        if report.status != "completed" or not m.synth_llm or not eng.final_check:
+            return
+        items = [f for f in synthesis.consolidated_findings + synthesis.recommendations if f and f.strip()]
+        if not (synthesis.summary.strip() or items):
+            return
+        established = []
+        for c in report.final_claims:
+            if c.status == "verified":
+                established.append(f"- (vérifiée) {truncate(c.text, 300)}")
+            # Les « corrections » du vérificateur ne sont PAS transmises comme constats établis :
+            # mission réelle M329624a545da, une correction fausse (« enregistrement sur 1514 ») a été
+            # reprise par le contrôle final. Seuls les constats vérifiés servent de référence.
+        rnd, _ = self.consultation.verify(
+            m, mission["request"], {"synthesis": AgentResponse(position=synthesis.summary, findings=items)}, [],
+            round_no=len(report.rounds) + 1, start=self._next_claim_index(report),
+            extra_reference="\n".join(established[:20]), final_check=True)
+        rnd.correction_requests = []  # la synthèse n'est jamais « corrigée » en silence
+        report.final_check = rnd
+        report.compute_verdict()
+        self.audit.record("agent:verifier", "verification.final_check", {
+            "mission_id": m.mission_id, "status": rnd.status,
+            "problems": [{"id": c.id, "status": c.status} for c in report.final_problems()]})
+
+    @staticmethod
     def _independence_notes(eng: VerificationEngine) -> list[str]:
         notes = ["agent système distinct, jamais planifié comme spécialiste ni consultable par les agents",
                  "contexte isolé : demande + affirmations atomiques ; ni plan, ni synthèse du Manager, "
@@ -397,6 +455,18 @@ class Manager:
                     f"Désaccord Manager / vérificateur sur {v.id} ({v.agent_id}) : {truncate(d.justification, 300)}")
             if v.status == "incorrect" and (d is None or d.decision in ("rejected", "uncertain")):
                 unresolved_incorrect = True
+        fc = report.final_check
+        if fc is not None and fc.status != "completed":
+            unc.append(f"Contrôle de cohérence de la synthèse {fc.status} ({fc.error}) : synthèse non contrôlée.")
+            synthesis.confidence = min(synthesis.confidence, 0.8)
+        for c in report.final_problems():
+            detail = c.correction or c.evidence
+            unc.append(f"[Contrôle final] conclusion jugée {STATUS_FR[c.status].lower()} par le vérificateur : "
+                       f"« {truncate(c.text, 200)} »" + (f" — {truncate(detail, 200)}" if detail else ""))
+            if c.status == "incorrect":
+                unresolved_incorrect = True
+            else:
+                synthesis.confidence = min(synthesis.confidence, 0.75)
         if unresolved_incorrect:
             synthesis.confidence = min(synthesis.confidence, 0.6)
         synthesis.uncertainties = list(dict.fromkeys(unc))
@@ -418,7 +488,8 @@ class Manager:
             arbitration="Arbitrage non effectué (synthèse de repli) : décision du propriétaire requise."
             if contradictions else "",
             uncertainties=["Synthèse produite sans modèle (budget épuisé ou modèle indisponible)"],
-            confidence=round(sum(confs) / len(confs), 2),
+            # aucune synthèse réelle : jamais plus de 0,5, quelle que soit la confiance des auteurs
+            confidence=min(0.5, round(sum(confs) / len(confs), 2)),
         )
 
     # -- actions ---------------------------------------------------------------------------------
@@ -479,18 +550,20 @@ class Manager:
             responses, verification = self.verify_and_correct(m, mission, responses, debate_info, plan)
             synthesis = self.synthesize(m, mission, responses, debate_info, plan, verification)
             if synthesis.second_consultation and self.limits.second_consultation:
-                done = False
+                asked: list[str] = []
                 for sc in synthesis.second_consultation[:2]:
                     if sc.agent_id in responses:
                         responses[sc.agent_id] = self.consultation.ask(
                             m, sc.agent_id, f"Seconde consultation du Manager : {sc.question}\n"
                                             f"Contexte : {mission['request']}")
-                        done = True
-                if done:
+                        asked.append(sc.agent_id)
+                if asked:
+                    # les réponses de seconde consultation sont vérifiées AVANT la nouvelle synthèse
+                    self.reverify_second_consultation(m, mission, responses, verification, asked)
                     synthesis = self.synthesize(m, mission, responses, debate_info, plan, verification)
                     synthesis.second_consultation = []
-                    verification.reason = (verification.reason + " ; " if verification.reason else "") + \
-                        "seconde consultation postérieure à la vérification (réponses non revérifiées)"
+            # contrôle de cohérence de la synthèse finale (une erreur peut entrer APRÈS la vérification)
+            self.final_check(m, mission, synthesis, verification)
             synthesis = self.apply_verification_guard(synthesis, verification)
             if verification.status != "disabled":
                 self.bus.send(mission_id, "manager", "owner", MessageType.DECISION,

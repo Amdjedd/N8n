@@ -12,10 +12,12 @@ console graphique du workflow global `http://127.0.0.1:8800/ui` (ADR-019, `docum
 
 ## Immédiat
 
-1. **Diversité de modèle du vérificateur** (décision du propriétaire) : seuls des Qwen3 sont installés,
-   le vérificateur utilise le même modèle que les spécialistes. Option locale : `ollama pull gemma3:12b`
-   (~8 Go disque, RAM à mesurer) puis `model_diversity: prefer` dans `config\local\limits.yaml`
-   (section `verification`). Mesurer qualité et durée avant adoption.
+1. **Alimenter le référentiel validé** (priorité : c'est ce qui fiabilise la vérification) — depuis
+   Telegram, par exemple :
+   `/reference Wazuh : les agents envoient leurs événements au manager sur 1514/tcp, s'enregistrent sur 1515/tcp (authd) ; l'API REST écoute sur 55000/tcp (documentation officielle Wazuh).`
+   puis les faits propres au lab (plages IP, VLAN, versions). Relancer ensuite la mission de test
+   « 12200/tcp » et comparer (6 missions réelles sans référentiel : 2 justes, 4 fausses).
+   *(Diversité de modèle : fait le 2026-12-01, `gemma3:12b` vérificateur, voir `documentation/MODELS.md`.)*
 2. **Claude** (décision du propriétaire, reportée) : écrire soi-même `ANTHROPIC_API_KEY` dans `.env`,
    puis `scripts\stop.ps1; scripts\start.ps1` ; tester un appel bref, `/budget`, le plafond
    `AIORG_DAILY_BUDGET_USD` et le repli local. Usages : synthèse du Manager, modèle de comparaison
@@ -60,6 +62,5 @@ console graphique du workflow global `http://127.0.0.1:8800/ui` (ADR-019, `docum
 | Blocage | Cause | Action |
 |---|---|---|
 | Dépôt nommé `N8n` et non `ai-agent-infrastructure` | création de dépôt hors périmètre de la session cloud | migration optionnelle ci-dessus |
-| Vérificateur du même modèle que les auteurs | une seule famille de modèles locale | Immédiat §1 |
 | Test Claude réel | `ANTHROPIC_API_KEY` non renseignée (choix du propriétaire) | voir Immédiat §1 |
 | Missions locales lentes | ~2 min par appel modèle sur ce poste (CPU + iGPU partagé) | Claude pour le Manager, ou débats à 2 spécialistes |

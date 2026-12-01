@@ -272,9 +272,10 @@ NODES: list[dict[str, Any]] = [
 ]
 
 # Modèles locaux affichés (état réel : installé ou non)
-MODEL_NODES = [("qwen3:30b-a3b", "MoE · analyse, Manager, vérificateur", 2090, 120),
+MODEL_NODES = [("qwen3:30b-a3b", "MoE · spécialistes, Manager, arbitre", 2090, 120),
                ("qwen3:8b", "rapide · secours", 2090, 260),
-               ("nomic-embed-text", "embeddings 768 dim.", 2090, 400)]
+               ("nomic-embed-text", "embeddings 768 dim.", 2090, 400),
+               ("gemma3:12b", "vérificateur (autre famille)", 2090, 540)]
 
 
 def _e(src: str, dst: str, label: str = "", kind: str = "flow", events: list[str] | None = None,
@@ -336,6 +337,8 @@ EDGES: list[dict[str, Any]] = [
     _e("verify_engine", "vfail", "erreur / délai", kind="error", cond="échec ou expiration"),
     _e("vfail", "vreport", "non vérifié", kind="error"),
     _e("vreport", "manager_synth", "rapport OBLIGATOIRE", events=["synthesis"]),
+    _e("manager_synth", "verify_engine", "contrôle de cohérence de la synthèse", kind="loop",
+       events=["final_check"], bend=-250),
     # synthèse
     _e("manager_synth", "router", "synthèse (profil manager)", kind="data", events=["llm:manager"], bend=-520),
     _e("manager_synth", "consult", "seconde consultation", cond="information manquante décisive", kind="loop",
@@ -636,7 +639,8 @@ class TopologyService:
             nodes.append(_n("model:" + name, "D", x, y, name, sub, "model", [],
                             "Modèle local Ollama (état réel : `ollama list`)."))
         edges = [dict(e) for e in EDGES]
-        edges += [_e("ollama", "model:" + name, "", kind="data", events=["llm:" + name]) for name, *_ in MODEL_NODES[:2]]
+        edges += [_e("ollama", "model:" + name, "", kind="data", events=["llm:" + name])
+                  for name, *_ in MODEL_NODES if name != "nomic-embed-text"]
         edges.append(_e("embeddings", "model:nomic-embed-text", "", kind="data"))
         # agents dynamiques (registre réel), dans la zone C
         specs = [s for s in self.c.registry.list() if s.id not in ("manager", "verifier")]

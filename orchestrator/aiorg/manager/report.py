@@ -135,6 +135,17 @@ def render_verification(v: VerificationReport | None, synthesis: Synthesis) -> l
     if v.corrections:
         out += ["", "Corrections demandées aux auteurs :"]
         out += [f"- {co.agent_id} ({', '.join(co.claim_ids)}) : {OUTCOME_FR[co.status]}" for co in v.corrections]
+    fc = v.final_check
+    if fc is not None:
+        out += ["", "**Contrôle de cohérence de la synthèse** (conclusions du Manager vérifiées après la synthèse) :"]
+        if fc.status != "completed":
+            out.append(f"- ⚠ {fc.status} : {fc.error}")
+        else:
+            counts = {s: sum(1 for c in fc.claims if c.status == s) for s in STATUS_FR}
+            out.append("- " + " · ".join(f"{n} {STATUS_FR[s].lower()}" for s, n in counts.items() if n))
+            for c in fc.claims:
+                if c.status in ("incorrect", "contested"):
+                    out.append(f"- {c.id} {STATUS_FR[c.status]} : « {c.text} » — {c.correction or c.evidence}")
     guards = [g for r in v.rounds for g in r.guards]
     if guards:
         out += ["", "Garde-fous appliqués : " + " ; ".join(guards[:10])]

@@ -62,15 +62,13 @@ Variables Ollama utiles (utilisateur Windows, puis redémarrer Ollama) :
 | `analysis` | `cyber-expert`, `network-expert` | qwen3:30b-a3b → qwen3:14b → gemma3:12b → qwen3:8b → llama3.1:8b → Claude |
 | `reasoning` | escalade (complexité élevée) | Claude Opus 5.5 (effort medium) → qwen3:30b-a3b → … |
 | `manager` | planification, synthèse | Claude Opus 5.5 (effort high) → qwen3:30b-a3b → … |
-| `verification` | vérificateur indépendant (`verifier`, ADR-018) | qwen3:30b-a3b → qwen3:14b → gemma3:12b → qwen3:8b → llama3.1:8b → Claude |
+| `verification` | vérificateur indépendant (`verifier`, ADR-018) | gemma3:12b → qwen3:30b-a3b → qwen3:14b → Claude |
 
 **Vérificateur et diversité de modèle.** Le vérificateur gagne à utiliser un modèle *différent* de
-celui des auteurs (erreurs moins corrélées). Sur le HP, seuls des Qwen3 sont installés : le
-vérificateur utilise `qwen3:30b-a3b` comme les spécialistes, et le rapport l'indique. Le 8b n'est
-pas un bon vérificateur (il invente des faits) : il n'est qu'en fin de chaîne. Options (décision du
-propriétaire) : installer un modèle d'une autre famille (ex. `gemma3:12b`, ~8 Go, déjà dans la
-chaîne) puis `model_diversity: prefer` dans `config/local/limits.yaml` ; ou, plus tard, Claude
-comme modèle de comparaison en tête du profil `verification` (`config/local/models.yaml`).
+celui des auteurs (erreurs moins corrélées). Depuis le 2026-12-01 : `gemma3:12b` (famille Gemma)
+vérifie, les spécialistes et l'arbitre aveugle restent sur `qwen3:30b-a3b` (mesures en §6 bis).
+`qwen3:8b` est exclu du vérificateur (il invente des faits). Claude pourra s'ajouter plus tard comme
+modèle de comparaison (`config/local/models.yaml`).
 
 - Sans clé Anthropic : tout fonctionne en local (les candidats Claude sont ignorés).
 - Mission `--local` : candidats cloud exclus quelle que soit la complexité.
@@ -124,6 +122,34 @@ Conditions de l'orchestrateur (`/api/chat`, `num_ctx` 8192, pensée par défaut)
 
 La réflexion de qwen3 consomme l'essentiel des tokens de sortie : un rapport de vérification
 exige un budget nettement supérieur à une réponse de spécialiste.
+
+### `gemma3:12b` comme vérificateur (installé le 2026-12-01 avec l'accord du propriétaire)
+
+Fiche relevée (`ollama show`) : 11,8 G paramètres, Q4_K_M, 8,2 Go disque, contexte max. 131 072,
+pas de mode « réflexion ». Débit (même banc que §6 bis, iGPU, `100% GPU`) :
+
+| Mesure | gemma3:12b | rappel qwen3:30b-a3b |
+|---|---|---|
+| Génération | 6,2 – 7,6 tok/s (dense 12 B) | 21 tok/s (MoE, ~3 B actifs) |
+| Lecture du prompt | 75 – 263 tok/s | — |
+| RAM chargé (contexte 8 192) | 7,8 – 8,4 Go | 18,2 Go |
+| Chargement à froid | 11,1 s | 19,6 s |
+
+Banc de **qualité** du vérificateur (10 affirmations à vérité connue : 5 vraies, 4 fausses, 1 propre
+au lab ; 3 essais ; `scratchpad` : `bench_verifier.py`) :
+
+| Vérificateur | Score | Fausses accusations (fait vrai jugé faux) | Durée / essai | Tokens produits |
+|---|---|---|---|---|
+| **gemma3:12b** | **9,5 / 10** (stable) | **0 / 3 essais** | 158 – 184 s | ~1 150 |
+| qwen3:30b-a3b | 9,3 / 10 (9 ; 9 ; 10) | **2 / 3 essais** (1515/tcp jugé faux) | 225 – 303 s | 3 900 – 5 700 |
+
+Plus lent par token mais sans réflexion, gemma3:12b vérifie plus vite et sans fausse accusation ;
+sa seule imprécision est prudente (12200-12202 « contestée » au lieu d'« incorrecte »).
+**Décision** : profil `verification` = gemma3:12b → qwen3:30b-a3b → qwen3:14b → Claude ;
+`model_diversity: prefer` : vérificateur ≠ modèle des auteurs, arbitre aveugle ≠ modèle du
+vérificateur (donc qwen3:30b-a3b). RAM mesurée en mission avec le contexte 16 384 (réglage
+global depuis le 2026-12-01) : qwen3:30b-a3b 18,8 Go, gemma3:12b 7,8 Go, nomic-embed-text 0,3 Go,
+soit ~27 Go simultanés sur 64 Go.
 
 ## 6. GPU Intel Arc et Vulkan
 

@@ -22,7 +22,8 @@ providers:
   ollama:
     enabled: true
     timeout_s: 600          # CPU : les réponses longues peuvent être lentes
-    num_ctx: 8192           # fenêtre de contexte demandée à Ollama
+    num_ctx: 16384          # fenêtre de contexte (prompt + réflexion qwen3 + réponse JSON) ;
+                            # 8 192 tronquait les réponses des spécialistes (mesure du 2026-12-01)
     keep_alive: "10m"       # garde le modèle chargé en RAM 10 min
     models_cache_ttl_s: 60  # cache de `ollama list`
   claude:
@@ -66,7 +67,7 @@ profiles:
 
   # Analyse technique des spécialistes (défaut) : local d'abord
   analysis:
-    max_tokens: 4096
+    max_tokens: 8000        # qwen3 « réfléchit » : 4 096 tronquait la réponse JSON (2026-12-01)
     chain:
       - ollama/qwen3:30b-a3b
       - ollama/qwen3:14b
@@ -106,12 +107,13 @@ profiles:
     # qwen3 « réfléchit » avant de répondre : 6 000 tokens ont tronqué un rapport de 9
     # affirmations (mesure du 2026-11-30) ; contexte dédié : limits.yaml → verification.num_ctx
     max_tokens: 12000
+    # gemma3:12b d'abord (autre famille que les auteurs Qwen3) : banc du 2026-11-30, 10 affirmations
+    # à vérité connue × 3 — gemma3:12b 9,5/10 et 0 fausse accusation ; qwen3:30b-a3b 9,3/10 et un
+    # fait vrai jugé « incorrect » 2 fois sur 3. qwen3:8b exclu (invente des faits).
     chain:
+      - ollama/gemma3:12b
       - ollama/qwen3:30b-a3b
       - ollama/qwen3:14b
-      - ollama/gemma3:12b
-      - ollama/qwen3:8b
-      - ollama/llama3.1:8b
       - claude/claude-opus-5-5
 
   # Manager : planification, synthèse, arbitrage

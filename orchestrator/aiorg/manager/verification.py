@@ -212,6 +212,12 @@ class VerificationReport(BaseModel):
     unverified_assumptions: list[str] = Field(default_factory=list)
     corrections: list[CorrectionOutcome] = Field(default_factory=list)
     reason: str = ""
+    # contrôle de cohérence de la synthèse finale du Manager (après la synthèse)
+    final_check: VerificationRound | None = None
+
+    def final_problems(self) -> list[ClaimVerdict]:
+        fc = self.final_check
+        return [c for c in fc.claims if c.status in ("incorrect", "contested")] if fc and fc.status == "completed" else []
 
     # -- vues ---------------------------------------------------------------
     def counts(self) -> dict[str, int]:
@@ -230,7 +236,8 @@ class VerificationReport(BaseModel):
         if self.status != "completed":
             self.verdict = "non vérifié"
             return
-        if any(c.status == "incorrect" for c in self.final_claims) or self.contradictions:
+        if any(c.status == "incorrect" for c in self.final_claims) or self.contradictions or any(
+                c.status == "incorrect" for c in self.final_problems()):
             self.verdict = "négatif"
         elif any(c.status == "contested" for c in self.final_claims) or any(
                 c.status == "unverifiable" and c.kind == "fact" for c in self.final_claims) \
@@ -270,6 +277,7 @@ class VerificationEngine:
         self.anonymize = bool(cfg.get("anonymize_authors", True))
         self.model_diversity = str(cfg.get("model_diversity", "off"))
         self.blind_arbitration = bool(cfg.get("blind_arbitration", True))
+        self.final_check = bool(cfg.get("final_check", True))
         self.max_tokens = int(cfg.get("max_tokens", 0))
         self._last_knowledge = ""
 
@@ -346,7 +354,7 @@ class VerificationEngine:
 
     def build_prompt(self, request: str, claims: list[Claim], labels: dict[str, str],
                      responses: dict[str, AgentResponse], disputes: list[dict[str, str]],
-                     round_no: int) -> str:
+                     round_no: int, extra_reference: str = "") -> str:
         scrub = self.scrubber(labels)
         lines = []
         for c in claims:
@@ -363,7 +371,10 @@ class VerificationEngine:
                 for d in disputes if d.get("from") in labels or d.get("target") in labels]
         return VERIFY_TASK.format(round_no=round_no, request=truncate(request, 3000),
                                   claims="\n".join(lines), references="\n".join(refs) or "aucune",
-                                  disputes="\n".join(disp) or "aucun", knowledge=self.knowledge(request),
+                                  disputes="\n".join(disp) or "aucun", knowledge=self.knowledge(request) + (
+                                      "\n\nCONSTATS ÉTABLIS PLUS TÔT DANS CETTE MISSION (vérifiés ou corrigés ; "
+                                      "à confronter, pas à recopier) :\n" + extra_reference
+                                      if extra_reference else ""),
                                   ids=", ".join(c.id for c in claims))
 
     # -- appel ----------------------------------------------------------------
@@ -392,8 +403,9 @@ class VerificationEngine:
 
     def run_round(self, m: Any, request: str, responses: dict[str, AgentResponse], claims: list[Claim],
                   labels: dict[str, str], disputes: list[dict[str, str]], round_no: int,
-                  avoid_models: set[str] | None = None) -> tuple[VerificationRound, LLMResult | None, str]:
-        prompt = self.build_prompt(request, claims, labels, responses, disputes, round_no)
+                  avoid_models: set[str] | None = None,
+                  extra_reference: str = "") -> tuple[VerificationRound, LLMResult | None, str]:
+        prompt = self.build_prompt(request, claims, labels, responses, disputes, round_no, extra_reference)
         t0 = time.monotonic()
         try:
             res = self.call(prompt, m, avoid_models)
@@ -442,7 +454,9 @@ class VerificationEngine:
         answer_key = {x: ("A" if orig_a else "B") for x, (_, orig_a) in key.items()}  # pour le simulateur
         t0 = time.monotonic()
         try:
-            res = self.call(prompt, m, purpose="arbitrate", meta={"original": answer_key})
+            # diversité : l'arbitre évite le modèle qui a émis l'objection (second regard réel)
+            res = self.call(prompt, m, avoid_models={rnd.model} if rnd.model else None,
+                            purpose="arbitrate", meta={"original": answer_key})
         except FutureTimeout:
             rnd.guards.append(f"arbitrage aveugle expiré ({self.timeout_s:.0f} s) : objections non confirmées")
             res = None

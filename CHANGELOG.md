@@ -2,6 +2,37 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnement sémantique.
 
+## [0.3.1] — 2026-12-01 — vérificateur d'une autre famille de modèles
+
+### Modifié
+- `gemma3:12b` installé (accord du propriétaire, 8,2 Go) et mesuré : 6,2–7,6 tok/s, 7,8–8,4 Go,
+  chargement 11 s ; banc de qualité à vérité connue (10 affirmations × 3) : 9,5/10 et aucune fausse
+  accusation, contre 9,3/10 et une fausse accusation dans 2 essais sur 3 pour `qwen3:30b-a3b`.
+- Profil `verification` : gemma3:12b → qwen3:30b-a3b → qwen3:14b → Claude (`qwen3:8b` retiré) ;
+  `model_diversity: prefer` par défaut ; l'arbitre aveugle évite le modèle du vérificateur.
+- Console : bloc `gemma3:12b` dans la zone IA.
+
+### Ajouté
+- `/reference <fait>` (propriétaire uniquement, audité) : alimente le référentiel validé fourni au
+  vérificateur ; `/reference` seul le liste. Jusqu'ici, seul un rapport de mission entier pouvait
+  être validé (erreurs comprises).
+
+### Corrigé
+- Contrôle final : seules les affirmations vérifiées servent de référence ; les « corrections » du
+  vérificateur ne sont plus transmises (mission M329624a545da : une correction fausse avait été reprise).
+- Synthèse de repli (sans modèle) affichée avec la confiance moyenne des auteurs (0,95 observé) :
+  plafonnée à 0,5.
+- Sur le HP (réglage local non versionné) : délai Ollama porté à 1 200 s, la synthèse de
+  qwen3:30b-a3b ayant expiré à 600 s pendant une mission réelle.
+- Réponses des spécialistes tronquées (4 096/4 096 tokens, réflexion qwen3) : JSON brut transmis au
+  vérificateur comme « affirmation », puis réponse vide après correction. Contexte Ollama 16 384,
+  profil `analysis` à 8 000 tokens, récupération des champs complets d'un JSON tronqué
+  (`salvage_agent_json`), correction vide ⇒ échec de correction et position précédente conservée.
+- Erreur introduite **après** la vérification (mission M7cc0071c546d : seconde consultation non
+  revérifiée, synthèse « autoriser uniquement 1514 » à 0,95) : revérification des secondes
+  consultations et **contrôle de cohérence de la synthèse** (`final_check`) ; conclusions
+  incorrectes en incertitudes, confiance plafonnée, verdict négatif, trace `final_check`.
+
 ## [0.3.0] — 2026-11-30 — vérification indépendante et workflow global
 
 ### Ajouté

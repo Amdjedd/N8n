@@ -74,6 +74,7 @@ jamais simulée :
 | messages `question` / `answer` / `challenge` | dialogue entre agents | liens dynamiques agent → agent (sarcelle, rouge) |
 | messages `review` | tours de débat | questions → débat |
 | messages `verify` / `verification` | début et rapport du vérificateur (compteurs, échec) | moteur → vérificateur → garde-fous → rapport (ou → échec) |
+| message `verify` (`final_check`) | `final_check` : contrôle de cohérence de la synthèse | synthèse → moteur de vérification → vérificateur |
 | messages `verify` / `verification` (arbitrage) | `arbitration`, `arbitration.result` : objections confirmées / rejetées | vérificateur → garde-fous (rouge si une objection est rejetée) |
 | messages `correction_request` / `correction` | correction demandée, réponse de l'auteur | corrections → consultation → agent |
 | table `usage` | **quel agent a appelé quel modèle** (tokens, coût) | agent → routeur → Ollama → modèle |

@@ -31,7 +31,8 @@ BOT_COMMANDS = [
     ("create", "Créer un spécialiste"), ("status", "État des missions"),
     ("pending", "Approbations en attente"), ("approve", "Approuver"), ("reject", "Rejeter"),
     ("stop", "Arrêter une mission"), ("killswitch", "ARRÊT D'URGENCE"), ("resume", "Reprise"),
-    ("budget", "Coûts"), ("health", "État des services"), ("help", "Aide"),
+    ("budget", "Coûts"), ("reference", "Référentiel validé du vérificateur"),
+    ("health", "État des services"), ("help", "Aide"),
 ]
 
 

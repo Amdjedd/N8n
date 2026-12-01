@@ -38,6 +38,7 @@ class MissionContext:
     tasks: dict[str, str] = field(default_factory=dict)
     author_models: dict[str, str] = field(default_factory=dict)  # agent -> dernier modèle utilisé
     verification: Any = None  # VerificationReport en cours (conservé si la mission s'interrompt)
+    synth_llm: bool = False   # la dernière synthèse provient-elle réellement d'un modèle ?
 
     def call_ctx(self, round_no: int = 0) -> AgentCallContext:
         return AgentCallContext(mission_id=self.mission_id, budget=self.budget, local_only=self.local_only,
@@ -225,7 +226,8 @@ class ConsultationEngine:
     # -- vérification indépendante -----------------------------------------------------------
     def verify(self, m: MissionContext, request: str, responses: dict[str, AgentResponse],
                disputes: list[dict[str, str]] | None = None, round_no: int = 1,
-               only_agents: list[str] | None = None, start: int = 1) -> tuple[VerificationRound, list[Claim]]:
+               only_agents: list[str] | None = None, start: int = 1, extra_reference: str = "",
+               final_check: bool = False) -> tuple[VerificationRound, list[Claim]]:
         """Un tour de vérification indépendante, tracé sur le bus :
         manager -> verifier (VERIFY, affirmations) puis verifier -> manager (VERIFICATION, rapport)."""
         eng = self.verification
@@ -234,14 +236,16 @@ class ConsultationEngine:
         if not claims:
             return VerificationRound(round=round_no, status="failed", error="aucune affirmation à vérifier"), claims
         labels = eng.labels(list(dict.fromkeys(c.agent_id for c in claims)))
+        title = ("Contrôle de cohérence de la synthèse" if final_check
+                 else f"Vérification indépendante (tour {round_no})")
         vmsg = self._send(m, "manager", eng.verifier_id, MessageType.VERIFY,
-                          f"Vérification indépendante (tour {round_no}) : {len(claims)} affirmation(s) "
-                          f"de {len(labels)} auteur(s) anonymisé(s)",
+                          f"{title} : {len(claims)} affirmation(s) de {len(labels)} auteur(s) anonymisé(s)",
                           payload={"round": round_no, "claims": [c.model_dump() for c in claims],
-                                   "labels": labels, "anonymized": eng.anonymize},
+                                   "labels": labels, "anonymized": eng.anonymize, "final_check": final_check},
                           round_no=round_no)
         rnd, res, _prompt = eng.run_round(m, request, responses, claims, labels, disputes or [], round_no,
-                                          avoid_models=set(m.author_models.values()))
+                                          avoid_models=set(m.author_models.values()),
+                                          extra_reference=extra_reference)
         if rnd.status == "completed" and any(v.status == "incorrect" for v in rnd.claims) and eng.blind_arbitration:
             amsg = self._send(m, "manager", eng.verifier_id, MessageType.VERIFY,
                               f"Arbitrage aveugle (tour {round_no}) des affirmations jugées incorrectes",
@@ -256,7 +260,7 @@ class ConsultationEngine:
                        round_no=round_no, res=ares, in_reply_to=amsg["id"], thread_id=amsg["id"])
         content = rnd.summary or rnd.error or "rapport de vérification"
         self._send(m, eng.verifier_id, "manager", MessageType.VERIFICATION, content,
-                   payload=rnd.model_dump(), round_no=round_no, res=res, in_reply_to=vmsg["id"],
+                   payload={**rnd.model_dump(), "final_check": final_check}, round_no=round_no, res=res, in_reply_to=vmsg["id"],
                    thread_id=vmsg["id"])
         return rnd, claims
 
@@ -276,6 +280,8 @@ class ConsultationEngine:
                                                                 cr.request, m.call_ctx(rnd.round))
             except (NoModelAvailable, KeyError):
                 return cr, None
+            if not (revised.position.strip() or revised.findings):
+                return cr, None  # réponse vide (budget épuisé) : la position précédente est conservée
             if not revised.actions:
                 revised.actions = prev.actions
             self._send(m, cr.agent_id, "manager", MessageType.CORRECTION, revised.position,

@@ -1,6 +1,6 @@
 # État d'installation et d'avancement
 
-Dernière mise à jour : 2026-11-30 (v0.3.0 : vérification indépendante, workflow global) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
+Dernière mise à jour : 2026-12-01 (v0.3.1 : vérificateur gemma3:12b, contrôle final, référentiel) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
 Dépôt : `https://github.com/Amdjedd/N8n`
 
 ## Synthèse
@@ -23,7 +23,7 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Restauration en production | ✅ | ✅ donnée postérieure annulée, propriétaires et extension pgvector préservés | ❌ non testée (destructive) |
 | Persistance (restart, recréation, nouvelle image, arrêt du démon Docker) | ✅ | ✅ aucune perte (agents, missions, messages, mémoires, workflows n8n) | ✅ y compris redémarrage de Windows |
 | Identité Git | ✅ | ✅ 5 commits réattribués à Amdjedd (noreply), vérifié sur GitHub | — |
-| Vérification indépendante (v0.3.0) | ✅ | ✅ 30 tests (mock) | ✅ 3 missions réelles + sonde de détection (5/5) ; arbitrage aveugle validé en réel — voir ci-dessous |
+| Vérification indépendante (v0.3.0) | ✅ | ✅ 31 tests (mock) | ⚠ opérationnelle sur 7 missions réelles ; détection réelle partielle (6 missions piégées : 2 justes, 4 fausses) — référentiel validé requis, voir ci-dessous |
 | Console du workflow global (v0.3.0) | ✅ | ✅ 7 tests + instance de test visualisée | ✅ API, statuts réels et trace réelle (36 événements, 0 incohérence) ; ⚠ page vue en production par le propriétaire uniquement |
 
 ## Validé dans l'environnement cloud (Linux, Docker 29)
@@ -83,6 +83,30 @@ Modèles : `qwen3:8b`, `qwen3:30b-a3b`, `nomic-embed-text` (mesures : `documenta
 | 14 | Synchronisation GitHub | ✅ | `sync.ps1 push` de 6 commits réels, identité Amdjedd |
 | — | Claude | ⏸ | non configuré (décision du propriétaire, à faire plus tard) |
 | — | Vérification indépendante | ✅ | v0.3.0 : intégrée au cycle du Manager, validée sur missions réelles (section suivante) |
+
+### Évolution v0.3.1 — vérificateur gemma3:12b, contrôle final, référentiel (2026-12-01)
+
+`gemma3:12b` installé avec l'accord du propriétaire (8,2 Go) et mesuré : 6,2–7,6 tok/s, 7,8 Go
+(contexte 16 384), chargement 11 s, `100% GPU`. Banc à vérité connue (10 affirmations × 3) :
+gemma3:12b 9,5/10, 0 fausse accusation ; qwen3:30b-a3b 9,3/10, fausse accusation 2/3 →
+gemma3:12b vérificateur, qwen3:30b-a3b arbitre aveugle (`model_diversity: prefer`). RAM simultanée
+mesurée en mission : 18,8 + 7,8 + 0,3 Go. Tests : 141 réussis (+ 2 PostgreSQL sur base jetable).
+
+Missions réelles de la même demande piégée (« 12200/tcp, SSH en TLS 1.3 », cyber-expert, single) :
+
+| Mission | Configuration | Réponse finale | Cause / enseignement |
+|---|---|---|---|
+| M6957e920cf77 | v0.3.0 (qwen3 vérificateur) | ❌ « uniquement 1514 » | vérificateur faux, auteur cède → arbitrage aveugle |
+| Mbedb6c7e9134 | + arbitrage aveugle | ✅ 1514 + 1515 | objection fausse rejetée 2/2 |
+| Meee51acd0091 | gemma3 vérificateur | ❌ (repli) | synthèse expirée à 600 s → délai 1 200 s ; repli à 0,95 → plafond 0,5 |
+| Me9304a9f797c | + délai 1 200 s | ✅ 1514 + 1515 | réponses tronquées à 4 096 → contexte 16 384, budget 8 000, récupération JSON |
+| M7cc0071c546d | + contexte 16 384 | ❌ « uniquement 1514 » | erreur introduite par la seconde consultation non revérifiée → contrôle final |
+| M329624a545da | + contrôle final | ❌ « uniquement 1514 » (verdict négatif, 0,75) | vérificateur et arbitre faux, auteur retourné, correction fausse reprise → référentiel `/reference` |
+
+**Conclusion honnête** : la vérification est opérationnelle (couches, arbitrage, contrôle final,
+traçabilité, signalement) mais les modèles locaux ne sont pas fiables sur un fait précis ; sans
+référentiel validé, elle signale les désaccords sans garantir la vérité. Le référentiel du HP est
+vide : `/reference` est la prochaine action (NEXT_STEPS §1).
 
 ### Évolution v0.3.0 — vérification indépendante et workflow global (2026-11-30)
 

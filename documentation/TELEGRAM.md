@@ -34,7 +34,7 @@
 | « Arrêt d'urgence » | `/killswitch` · `/resume` |
 | — | `/edit <id> <champ> <valeur>` · `/enable` · `/disable` · `/delete <id> confirmer` |
 | — | `/grant <id> <permission> confirmer` · `/revoke <id> <permission>` |
-| — | `/budget` · `/memory <requête>` · `/validate <mission>` · `/health` |
+| — | `/budget` · `/memory <requête>` · `/validate <mission>` · `/reference [fait]` (référentiel validé du vérificateur) · `/health` |
 
 `--local` (ou `#local`) : mission sans aucun modèle cloud (données sensibles).
 

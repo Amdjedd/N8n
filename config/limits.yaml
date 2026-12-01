@@ -48,11 +48,16 @@ verification:
   # aléatoire) : une objection non confirmée n'est jamais imposée à l'auteur (mission réelle
   # M6957e920cf77 : le vérificateur avait « corrigé » à tort 1515/tcp)
   blind_arbitration: true
+  # Contrôle de cohérence de la synthèse finale : les conclusions du Manager sont vérifiées
+  # (anonymes) contre les constats établis ; les réponses de seconde consultation sont revérifiées
+  # (mission réelle M7cc0071c546d : erreur introduite APRÈS la vérification)
+  final_check: true
   reference_items: 4                 # connaissances VALIDÉES fournies au vérificateur
   anonymize_authors: true            # « Analyste A » au lieu de l'identifiant
-  # off : chaîne du profil `verification` telle quelle ; prefer : éviter le modèle
-  # déjà utilisé par les auteurs lorsqu'un autre modèle de la chaîne est installé
-  model_diversity: "off"
+  # prefer : le vérificateur évite le modèle des auteurs et l'arbitre évite celui du
+  # vérificateur, lorsqu'un autre modèle de la chaîne `verification` est installé (sinon
+  # repli sur le même modèle, signalé dans le rapport) ; off : chaîne telle quelle
+  model_diversity: "prefer"
 
 # Convergence des débats
 debate:

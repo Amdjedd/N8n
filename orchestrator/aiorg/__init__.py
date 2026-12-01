@@ -5,4 +5,4 @@ consultations et débats bornés, consolide les résultats et soumet toute
 action sensible à l'approbation du propriétaire.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
