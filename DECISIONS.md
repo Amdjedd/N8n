@@ -134,6 +134,21 @@ persisté). **Conséquences.** `completed` n'est atteint qu'après exécution ou
 une mission peut être `blocked` (reprise `/retry`) ; les anciennes décisions sont migrées sans
 perte. Voir `documentation/APPROVALS.md`.
 
+## ADR-022 — Relevés réels du laboratoire en lecture seule par l'orchestrateur [acceptée]
+**Contexte.** Les missions raisonnaient sur le laboratoire sans en connaître l'état réel ; les VM
+Wazuh et OPNsense sont désormais joignables (2026-12-01). SECURITY.md réservait jusqu'ici tous les
+identifiants des systèmes cibles au coffre de n8n.
+**Décision.** L'orchestrateur interroge directement les API Wazuh et OPNsense, **en lecture seule
+uniquement**, avec des comptes dédiés limités à la lecture côté VM (vérifié par le propriétaire et
+par sonde), et un verrou de lecture côté client (liste blanche méthode + chemin, refus avant envoi).
+Ces identifiants en lecture sont l'exception à la règle « identifiants dans n8n » : tout identifiant
+capable de **modifier** un système cible reste exclusivement dans n8n, derrière la passerelle
+d'approbation. Le relevé est transmis aux modèles comme données non fiables (nettoyées, bornées),
+jamais comme instructions. Sondes applicatives (bannière, HTTP) obligatoires derrière une
+redirection NAT. **Conséquences.** Les analyses s'appuient sur des faits datés et sourcés ; une
+rubrique non relevée est déclarée, jamais supposée. Les alertes Wazuh (indexeur) ne sont pas
+couvertes. Détails : `documentation/LAB.md`.
+
 ## ADR-021 — Disponibilité des VM du laboratoire vérifiée, jamais supposée [acceptée]
 **Contexte.** Les VM du lab (Wazuh, OPNsense, Kali) peuvent être éteintes ; une mission ou une
 action ne doit pas être déclarée réussie ou validée sans elles.

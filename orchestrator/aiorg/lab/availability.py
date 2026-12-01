@@ -4,7 +4,11 @@ Principes :
   - aucune VM n'est réputée opérationnelle : une machine est « disponible » uniquement si une
     sonde TCP vers l'un de ses ports répond MAINTENANT ;
   - hôte non renseigné ⇒ état « inconnu », traité comme indisponible ;
-  - la sonde est une simple ouverture de connexion TCP (aucune commande, aucun paquet applicatif) ;
+  - sonde « tcp » (défaut) : simple ouverture de connexion ; sondes applicatives (« banner »,
+    « http », « https ») : une RÉPONSE du service est exigée (bannière ou ligne de statut HTTP,
+    quel que soit le code, 401 compris) — indispensable derrière une redirection NAT VirtualBox,
+    qui accepte la connexion TCP même quand l'invité ne répond pas ; aucune commande, aucun
+    identifiant, requête HTTP « HEAD / » sans corps ;
   - ce module ne démarre, n'arrête ni ne modifie JAMAIS une VM.
 
 Configuration : config/lab.yaml (surcharge locale config/local/lab.yaml pour les adresses réelles).
@@ -14,6 +18,7 @@ from __future__ import annotations
 import logging
 import re
 import socket
+import ssl
 import threading
 import time
 from datetime import datetime, timezone
@@ -32,9 +37,34 @@ def tcp_probe(host: str, port: int, timeout: float) -> bool:
         return False
 
 
+PROBE_KINDS = ("tcp", "banner", "http", "https")
+
+
+def app_probe(host: str, port: int, kind: str, timeout: float) -> bool:
+    """Sonde applicative : vrai seulement si le service RÉPOND (pas seulement si le port accepte)."""
+    if kind == "tcp":
+        return tcp_probe(host, port, timeout)
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout) as raw:
+            raw.settimeout(timeout)
+            sock = raw
+            if kind == "https":
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE  # sonde de présence uniquement : aucun secret n'est envoyé
+                sock = ctx.wrap_socket(raw, server_hostname=host)
+            if kind in ("http", "https"):
+                sock.sendall(f"HEAD / HTTP/1.0\r\nHost: {host}\r\nUser-Agent: aiorg-lab-probe\r\n\r\n".encode())
+                return sock.recv(12).startswith(b"HTTP/")
+            return len(sock.recv(64)) > 0  # banner (SSH…)
+    except (OSError, ssl.SSLError):
+        return False
+
+
 class LabMonitor:
     def __init__(self, cfg: dict[str, Any] | None = None,
-                 prober: Callable[[str, int, float], bool] | None = None):
+                 prober: Callable[[str, int, float], bool] | None = None,
+                 app_prober: Callable[[str, int, str, float], bool] | None = None):
         cfg = cfg or {}
         self.timeout = float(cfg.get("probe_timeout_s", 1.5))
         self.cache_ttl = float(cfg.get("cache_ttl_s", 20))
@@ -45,8 +75,11 @@ class LabMonitor:
             m["host"] = str(m.get("host") or "").strip()
             m["ports"] = [int(p) for p in m.get("ports") or []]
             m["keywords"] = [str(k).lower() for k in m.get("keywords") or [mid]]
+            kind = str(m.get("probe") or "tcp").lower()
+            m["probe"] = kind if kind in PROBE_KINDS else "tcp"
             self.machines[mid] = m
         self.prober = prober or tcp_probe
+        self.app_prober = app_prober or app_probe
         self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._lock = threading.Lock()
 
@@ -76,12 +109,17 @@ class LabMonitor:
         if not m["host"] or not m["ports"]:
             res = {"state": "unknown", "detail": "hôte ou ports non renseignés (config/local/lab.yaml)"}
         else:
-            open_ports = [p for p in m["ports"] if self.prober(m["host"], p, self.timeout)]
-            res = ({"state": "up", "detail": f"{m['host']} : port(s) {', '.join(map(str, open_ports))} joignable(s)"}
+            if m["probe"] == "tcp":
+                open_ports = [p for p in m["ports"] if self.prober(m["host"], p, self.timeout)]
+                how = "joignable(s)"
+            else:
+                open_ports = [p for p in m["ports"] if self.app_prober(m["host"], p, m["probe"], self.timeout)]
+                how = f"répond(ent) ({m['probe']})"
+            res = ({"state": "up", "detail": f"{m['host']} : port(s) {', '.join(map(str, open_ports))} {how}"}
                    if open_ports else
                    {"state": "down", "detail": f"{m['host']} : aucun des ports {', '.join(map(str, m['ports']))} "
-                                               f"ne répond ({self.timeout:.1f} s)"})
-        res = {"id": mid, "name": m["name"], **res,
+                                               f"ne répond ({m['probe']}, {self.timeout:.1f} s)"})
+        res = {"id": mid, "name": m["name"], "probe": m["probe"], **res,
                "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         with self._lock:
             self._cache[mid] = (now, res)

@@ -14,7 +14,7 @@ contenir des données de lab/SOC), capacité d'action (via n8n), budget cloud.
 | Approbation détournée (v0.4.0) | bouton ancien ou falsifié, doublon, réponse tardive, action modifiée après présentation | empreinte SHA-256 de l'action revérifiée à la décision et avant exécution ; décision conditionnelle `pending → …` ; expiration ; réservation atomique de l'exécution ; agent jamais approbateur ; tout refus audité — `documentation/APPROVALS.md` |
 | Action appliquée sur une VM éteinte ou inconnue | supposition d'état | sonde TCP en lecture seule avant exécution ; indisponible ⇒ `blocked`, jamais « validé en réel » ; aucune VM démarrée automatiquement |
 | Compromission du compte Telegram | vol de session | 2FA Telegram recommandée ; codes de confirmation pour risques élevés ; arrêt d'urgence ; actions par défaut en `dryrun` |
-| Injection de prompt (logs, documents, alertes Wazuh, sorties d'agents) | contenu malveillant transmis aux modèles | consignes « données ≠ instructions » dans chaque prompt ; **aucun pouvoir direct** des modèles : toute action passe par la passerelle (politique déterministe, non-IA) ; permissions non modifiables par un agent ; refus hors périmètre lab non approuvable |
+| Injection de prompt (logs, documents, alertes Wazuh, relevés du lab, sorties d'agents) | contenu malveillant transmis aux modèles (ex. nom d'agent Wazuh ou entrée de journal forgés depuis le lab) | consignes « données ≠ instructions » dans chaque prompt ; valeurs des relevés nettoyées et bornées (une ligne, longueur maximale) ; **aucun pouvoir direct** des modèles : toute action passe par la passerelle (politique déterministe, non-IA) ; permissions non modifiables par un agent ; refus hors périmètre lab non approuvable |
 | Élévation de privilèges d'un agent | agent ou fiche LLM demandant des permissions | permissions élevées filtrées à la création et au seed ; `set_permissions` réservé à `owner` ; aucune route MCP/agent pour approuver ou octroyer |
 | Altération de la traçabilité | modification de la base | journal d'audit à chaînage SHA-256 (`audit-verify`), copie JSONL, verrou consultatif PostgreSQL |
 | Fuite de secrets | Git, journaux, rapports | `.gitignore` strict, `.env` hors dépôt avec ACL restreinte, masquage récursif (clés `*token*`, `*secret*`, motifs `sk-ant-`, jetons Telegram/GitHub/AWS) avant audit ; test automatique anti-secrets |
@@ -31,8 +31,12 @@ contenir des données de lab/SOC), capacité d'action (via n8n), budget cloud.
   48 hex), ACL : utilisateur courant, SYSTEM, Administrateurs.
 - Jamais saisis dans un chat (y compris avec Claude Code) : saisie masquée
   (`Read-Host -AsSecureString`) ou édition directe du fichier par le propriétaire.
-- Identifiants des systèmes cibles (SSH lab, API OPNsense/Wazuh) : **coffre de
+- Identifiants des systèmes cibles capables de **modifier** (SSH lab, API en écriture) : **coffre de
   n8n** (chiffré par `N8N_ENCRYPTION_KEY`), jamais dans l'orchestrateur.
+- Exception (ADR-022) : comptes API Wazuh et OPNsense **en lecture seule** dans `.env`
+  (`WAZUH_API_*`, `OPNSENSE_API_*`), écrits par le propriétaire, utilisés par l'orchestrateur pour
+  les relevés ; double verrou : droits de lecture côté VM + liste blanche côté client
+  (`documentation/LAB.md`). Jamais de compte root/admin.
 - Rotation : modifier la valeur dans `.env`, puis `scripts\stop.ps1; scripts\start.ps1`
   (pour les mots de passe PostgreSQL : `ALTER ROLE` dans la base avant redémarrage).
 - Sauvegardes : `.env` exclu par défaut ; `-IncludeSecrets` ⇒ stocker l'archive chiffrée.

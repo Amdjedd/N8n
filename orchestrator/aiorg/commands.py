@@ -42,6 +42,7 @@ HELP = """Commandes disponibles
 • /stop [id] — arrêter une mission · /pending — approbations en attente
 • /approve [id] [code] · /reject [id] · /retry <id> — reprendre une exécution bloquée
 • /lab — état des VM du laboratoire · /rerun <mission> — relancer quand l'environnement est disponible
+• /observe <wazuh|opnsense> — relevé réel en lecture seule (version, agents, interfaces, journal du pare-feu)
 • /testapproval — test contrôlé du cycle d'approbation (action sans effet)
 • /killswitch — ARRÊT D'URGENCE · /resume — reprise
 • /budget — coûts · /memory <requête> — rechercher · /validate <mission> — valider un rapport
@@ -508,12 +509,36 @@ class CommandService:
         from .lab import STATE_FR
         icons = {"up": "🟢", "down": "🔴", "unknown": "⚪"}
         states = lab.status_all(fresh=True)
-        lines = ["VM du laboratoire (sonde TCP en lecture seule, aucune VM n'est démarrée) :"]
+        lines = ["VM du laboratoire (sonde en lecture seule, aucune VM n'est démarrée) :"]
         lines += [f"{icons.get(s['state'], '•')} {s['name']} — {STATE_FR.get(s['state'], s['state'])} · {s['detail']}"
                   for s in states.values()]
+        observer = getattr(self.manager, "observer", None)
+        if observer is not None and observer.clients:
+            lines.append("Relevé en lecture seule : /observe " + " | ".join(sorted(observer.clients)))
         if any(s["state"] != "up" for s in states.values()):
             lines.append("Les missions et actions qui en dépendent ne seront ni exécutées ni validées en réel.")
         return Reply("\n".join(lines))
+
+    def cmd_observe(self, arg: str, actor: Actor) -> Reply:
+        """Relevé réel en LECTURE SEULE d'une VM dotée d'une API (aucune modification possible)."""
+        observer = getattr(self.manager, "observer", None)
+        lab = getattr(self.manager, "lab", None)
+        if observer is None or not observer.clients:
+            return Reply("Aucune API de laboratoire configurée (config/local/lab.yaml → machines.<id>.api.url).")
+        mid = (arg.split() or [""])[0].lower()
+        if mid not in observer.clients:
+            return Reply("Usage : /observe <" + "|".join(sorted(observer.clients)) + "> — relevé en lecture seule.")
+        from .lab import STATE_FR, render
+        state = lab.check_one(mid, fresh=True) if lab is not None else {"state": "unknown", "detail": ""}
+        if state.get("state") != "up":
+            return Reply(f"{mid} : {STATE_FR.get(state.get('state'), state.get('state'))} — {state.get('detail', '')}. "
+                         "Aucun relevé (aucune VM n'est démarrée automatiquement).")
+        obs = observer.observe_one(mid, fresh=True)
+        self.audit.record(actor.label, "lab.observation", {
+            "machine": mid, "at": obs.get("observed_at"), "sections": sorted(obs.get("sections") or {}),
+            "errors": len(obs.get("errors") or [])})
+        text = render(obs)
+        return Reply(text if len(text) <= 3800 else text[:3780] + "\n… (tronqué)")
 
     def cmd_rerun(self, arg: str, actor: Actor) -> Reply:
         if actor.kind != "owner":

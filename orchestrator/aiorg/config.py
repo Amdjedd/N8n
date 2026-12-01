@@ -82,7 +82,9 @@ class Settings:
 
     def load_yaml(self, name: str) -> dict[str, Any]:
         base_path = self.config_dir / f"{name}.yaml"
-        local_path = self.config_dir / "local" / f"{name}.yaml"
+        # AIORG_LOCAL_CONFIG_DIR : répertoire des surcharges locales (les tests l'isolent du poste réel)
+        local_dir = Path(os.environ.get("AIORG_LOCAL_CONFIG_DIR", self.config_dir / "local"))
+        local_path = local_dir / f"{name}.yaml"
         data: dict[str, Any] = {}
         if base_path.exists():
             data = yaml.safe_load(base_path.read_text(encoding="utf-8")) or {}

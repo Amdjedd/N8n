@@ -13,7 +13,10 @@ def _isolated_env(tmp_path, monkeypatch):
     """Chaque test : données dans un répertoire temporaire, aucun secret réel."""
     monkeypatch.setenv("AIORG_HOME", str(ROOT))
     monkeypatch.setenv("AIORG_DATA_DIR", str(tmp_path / "data"))
-    for var in ("ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "AIORG_DATABASE_URL"):
+    # jamais de surcharge locale du poste réel (adresses des VM du lab, modèles…) dans les tests
+    monkeypatch.setenv("AIORG_LOCAL_CONFIG_DIR", str(tmp_path / "no-local-config"))
+    for var in ("ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "AIORG_DATABASE_URL", "WAZUH_API_USER",
+                "WAZUH_API_PASSWORD", "OPNSENSE_API_KEY", "OPNSENSE_API_SECRET"):
         monkeypatch.delenv(var, raising=False)
     yield
 

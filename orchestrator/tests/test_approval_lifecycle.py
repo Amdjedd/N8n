@@ -79,6 +79,7 @@ def lab_down(c, *vms, up=()):
     state = {vm: (vm in up) for vm in c.lab.machines}
     c.lab.prober = lambda host, port, timeout: any(
         state[vm] for vm, m in c.lab.machines.items() if m["host"] == host)
+    c.lab.app_prober = lambda host, port, kind, timeout: c.lab.prober(host, port, timeout)
     c.lab._cache.clear()
     return state
 

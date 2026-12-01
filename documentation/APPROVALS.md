@@ -86,7 +86,8 @@ notifié de l'état réel pour les états finaux et `blocked`.
 
 - Machines déclarées : `wazuh`, `opnsense`, `kali` (mots-clés, adresse, ports). Les adresses
   réelles se renseignent dans `config/local/lab.yaml` (non versionné).
-- Sonde : simple connexion TCP vers l'un des ports (1,5 s), en lecture seule. **Aucune VM n'est
+- Sonde : connexion TCP, ou depuis v0.5.0 sonde applicative (bannière, réponse HTTP) exigeant une
+  réponse du service (1,5 s), en lecture seule — `documentation/LAB.md` §3. **Aucune VM n'est
   jamais démarrée, arrêtée ni modifiée.**
 - États : `up` (joignable), `down` (éteinte ou injoignable), `unknown` (adresse non renseignée) ;
   seul `up` est « disponible ».

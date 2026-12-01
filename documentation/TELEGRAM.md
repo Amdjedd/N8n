@@ -32,6 +32,7 @@
 | « Arrête la mission » | `/stop [id]` |
 | « Approuve cette action » | `/approve [id] [code]` · bouton ✅ · `/reject [id]` · `/pending` · `/retry <id>` (exécution bloquée) · `/testapproval` (test contrôlé sans effet) |
 | — | `/lab` (état des VM du laboratoire, sonde en lecture seule) · `/rerun <mission> [analyse]` |
+| « Que dit Wazuh ? », « État d'OPNsense » | `/observe wazuh` · `/observe opnsense` (relevé réel en lecture seule) |
 | « Arrêt d'urgence » | `/killswitch` · `/resume` |
 | — | `/edit <id> <champ> <valeur>` · `/enable` · `/disable` · `/delete <id> confirmer` |
 | — | `/grant <id> <permission> confirmer` · `/revoke <id> <permission>` |

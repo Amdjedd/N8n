@@ -7,6 +7,11 @@
 #   - hôte vide  -> état « inconnu », traité comme INDISPONIBLE ;
 #   - aucun port ne répond -> « éteinte ou injoignable » ;
 #   - aucune VM n'est jamais démarrée, arrêtée ni modifiée par ce mécanisme.
+# Sonde (probe) : tcp (connexion seule) | banner (ex. SSH) | http | https (une RÉPONSE du service
+# est exigée — indispensable derrière une redirection NAT VirtualBox, qui accepte toujours la
+# connexion TCP même si l'invité ne répond pas).
+# Observations en lecture seule (api) : URL dans config/local/lab.yaml, secrets dans .env (noms des
+# variables ci-dessous), jamais dans ces fichiers. Clients verrouillés en lecture (liste blanche).
 # Renseigner les adresses réelles dans config/local/lab.yaml (non versionné), ex. :
 #   machines:
 #     wazuh: { host: 192.168.56.20 }
@@ -15,19 +20,40 @@
 probe_timeout_s: 1.5
 cache_ttl_s: 20
 
+observations:
+  enabled: true        # relevés en lecture seule avant l'analyse des missions dépendantes
+  timeout_s: 8
+  cache_ttl_s: 60
+  max_chars: 3000      # taille maximale transmise aux modèles
+
 machines:
   wazuh:
     name: "Wazuh (SIEM)"
     host: ""
     ports: [55000, 1514, 443]
+    probe: https
     keywords: [wazuh, wazuh-manager, wazuh-agent, authd]
+    api:
+      type: wazuh
+      url: ""                       # ex. https://host.docker.internal:55000 (config/local/lab.yaml)
+      verify_tls: false             # certificat auto-signé par défaut ; ou ca_file: /app/config/local/wazuh-ca.pem
+      user_env: WAZUH_API_USER
+      password_env: WAZUH_API_PASSWORD
   opnsense:
     name: "OPNsense (pare-feu du lab)"
     host: ""
     ports: [443, 22]
+    probe: https
     keywords: [opnsense, pfsense]
+    api:
+      type: opnsense
+      url: ""                       # ex. https://host.docker.internal:8443 (config/local/lab.yaml)
+      verify_tls: true
+      key_env: OPNSENSE_API_KEY
+      secret_env: OPNSENSE_API_SECRET
   kali:
     name: "Kali Linux"
     host: ""
     ports: [22]
+    probe: banner
     keywords: [kali, kali-linux]

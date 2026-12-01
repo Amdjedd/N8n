@@ -203,6 +203,20 @@ def create_app(c: Container) -> FastAPI:
         """État des VM du laboratoire (sonde TCP en lecture seule ; aucune VM n'est démarrée)."""
         return c.lab.status_all(fresh=fresh) if c.lab else {}
 
+    @app.get("/lab/observations/{machine}")
+    def lab_observation(machine: str, actor: Actor = Depends(auth)) -> dict[str, Any]:
+        """Relevé réel en lecture seule (Wazuh, OPNsense) d'une VM joignable ; aucune modification."""
+        if not c.observer or not c.observer.supported(machine):
+            raise HTTPException(404, "aucune API configurée pour cette machine")
+        state = c.lab.check_one(machine, fresh=True) if c.lab else {"state": "unknown"}
+        if state.get("state") != "up":
+            return {"machine": machine, "state": state, "observed": False}
+        obs = c.observer.observe_one(machine, fresh=True)
+        c.audit.record(actor.label, "lab.observation", {
+            "machine": machine, "at": obs.get("observed_at"), "sections": sorted(obs.get("sections") or {}),
+            "errors": len(obs.get("errors") or [])})
+        return {"machine": machine, "state": state, "observed": True, "observation": obs}
+
     @app.post("/actions/{approval_id}/result")
     def action_result(approval_id: int, body: ActionResultIn) -> dict[str, str]:
         secret = c.settings.n8n_hmac_secret

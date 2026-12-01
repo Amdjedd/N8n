@@ -44,7 +44,7 @@ from .consultation import UNAVAILABLE, ConsultationEngine, MissionContext
 from .report import render_report
 from .verification import STATUS_FR, VerificationEngine, VerificationReport, render_for_manager
 from ..approval.service import DECISION_FR, EXEC_FR
-from ..lab import LabMonitor
+from ..lab import LabMonitor, LabObserver
 
 log = logging.getLogger("aiorg.manager")
 
@@ -117,6 +117,7 @@ class Manager:
         self._threads: dict[str, threading.Thread] = {}
         self._reconcile_lock = threading.RLock()
         self.lab = None  # LabMonitor (container) : disponibilité des VM du laboratoire
+        self.observer = None  # LabObserver (container) : relevés réels en lecture seule
 
     # -- persistance missions ---------------------------------------------------------
     def _update(self, mission_id: str, **values: Any) -> None:
@@ -346,6 +347,30 @@ class Manager:
             log.exception("évaluation de l'environnement impossible")
             return {"dependencies": [], "states": {}, "unavailable": [], "available": False,
                     "validated_real": False, "error": str(exc)}
+
+    def observe_environment(self, mission_id: str, environment: dict[str, Any] | None) -> dict[str, Any]:
+        """Relevé réel (lecture seule) des VM joignables dont dépend la mission. Jamais bloquant :
+        un échec est déclaré (« NON OBSERVÉ »), jamais compensé par une supposition."""
+        empty: dict[str, Any] = {"observed": {}, "skipped": {}, "text": ""}
+        if self.observer is None or not environment or not environment.get("dependencies"):
+            return empty
+        try:
+            result = self.observer.observe(environment, fresh=True)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("observation du laboratoire impossible")
+            return {**empty, "error": str(exc)}
+        if not result["observed"] and not result["skipped"]:
+            return result
+        summary = LabObserver.summary(result)
+        self.bus.send(mission_id, "manager", "broadcast", MessageType.DECISION,
+                      "Observations réelles du laboratoire (lecture seule) : " + summary,
+                      payload={"observations": result["observed"], "skipped": result["skipped"]})
+        self.audit.record("agent:manager", "lab.observation", {
+            "mission_id": mission_id,
+            "machines": {mid: {"at": o.get("observed_at"), "sections": sorted(o.get("sections") or {}),
+                               "errors": len(o.get("errors") or [])} for mid, o in result["observed"].items()},
+            "skipped": result["skipped"]})
+        return result
 
     def wait(self, mission_id: str, timeout: float | None = None) -> None:
         t = self._threads.get(mission_id)
@@ -720,6 +745,8 @@ class Manager:
             self.audit.record("agent:manager", "mission.environment",
                               {"mission_id": mission_id, "dependencies": environment["dependencies"],
                                "unavailable": environment["unavailable"]})
+        observations = self.observe_environment(mission_id, environment)
+        m.observations = observations.get("text", "")
         plan = MissionPlan(objective=mission["request"])
         responses: dict[str, AgentResponse] = {}
         debate_info: dict[str, Any] | None = None
@@ -800,6 +827,11 @@ class Manager:
                 f"[Environnement] {LabMonitor.describe(environment)} : aucune validation réelle possible ; "
                 "conclusions théoriques, non testées sur le laboratoire (/lab, puis /rerun "
                 f"{mission_id} quand les VM seront disponibles)."]))
+        obs_gaps = [f"{mid} : {e}" for mid, o in (observations.get("observed") or {}).items()
+                    for e in (o.get("errors") or [])]
+        if obs_gaps:
+            synthesis.uncertainties = list(dict.fromkeys(synthesis.uncertainties + [
+                "[Observation] non observé (lecture seule) : " + truncate("; ".join(obs_gaps), 400)]))
         actions = self.submit_actions(mission_id, responses)
         analysis_status = status
         open_items = [i for i in self.approvals.for_mission(mission_id)
@@ -821,11 +853,19 @@ class Manager:
         result = {"synthesis": synthesis.model_dump(), "actions": actions, "debate": debate_info,
                   "participants": list(responses), "verification": vreport.model_dump(mode="json"),
                   "environment": environment, "analysis_status": analysis_status,
-                  "approval_phase": status == "awaiting_approval"}
+                  "approval_phase": status == "awaiting_approval",
+                  "observations": {"summary": LabObserver.summary(observations) if observations.get("observed")
+                                   or observations.get("skipped") else "",
+                                   "machines": {mid: o.get("observed_at") for mid, o in
+                                                (observations.get("observed") or {}).items()}}}
         if environment and environment.get("dependencies"):
             report = report.rstrip() + "\n\n**Environnement du laboratoire :** " + LabMonitor.describe(environment) + (
                 "" if environment["available"] else " — **aucune validation réelle** (simulation et analyse seulement)."
             ) + "\n"
+        if observations.get("text"):
+            report = (report.rstrip() + "\n\n**Observations réelles du laboratoire** (API en lecture seule, "
+                      "relevé transmis aux spécialistes et au vérificateur) :\n\n```\n"
+                      + observations["text"].replace("```", "'''") + "\n```\n")
         self._update(mission_id, status=status, report=report, result=result, usage=budget.snapshot())
         if status == "awaiting_approval":
             status = self.reconcile(mission_id, "fin de l'analyse") or status

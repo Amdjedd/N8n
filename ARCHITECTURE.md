@@ -52,6 +52,8 @@ Demande (Telegram/API/MCP/n8n)
   └─► CommandService.parse()  — commande slash ou intention FR
         └─► Manager.create_mission() — refus si arrêt d'urgence
               └─► run_mission (thread)
+                   0. environnement    VM du lab requises sondées (réponse applicative) ; relevé réel en
+                                       lecture seule (Wazuh, OPNsense) des VM joignables — documentation/LAB.md
                    1. plan()           explicite > LLM (profil manager) > heuristique (alias/compétences)
                    2. consult()        TASK → spécialistes en parallèle (max 2 appels simultanés)
                    3. resolve_questions()  QUESTION → ANSWER → CORRECTION (profondeur 1)
@@ -145,10 +147,13 @@ l'orchestrateur et n8n (`infrastructure/database/init/01-init.sh`).
 - **Telegram** : long polling sortant (aucun port entrant) ; mode webhook HTTPS
   optionnel (Cloudflare Tunnel, secret `X-Telegram-Bot-Api-Secret-Token`).
 - **API REST** (`127.0.0.1:8800`, Bearer) : missions, agents, approbations,
-  arrêt d'urgence, usage, audit, `/notify`, `/command`, `/lab`, `/approvals/{id}/retry`.
+  arrêt d'urgence, usage, audit, `/notify`, `/command`, `/lab`, `/lab/observations/{vm}`, `/approvals/{id}/retry`.
 - **Cycle d'approbation** (v0.4.0) : décision → exécution idempotente → statut de mission dérivé
   et réconcilié par le Manager (y compris au redémarrage) ; empreinte de l'action présentée ;
   disponibilité des VM du lab vérifiée avant exécution — [documentation/APPROVALS.md](documentation/APPROVALS.md).
+- **Laboratoire** (v0.5.0) : sondes applicatives de disponibilité et relevés réels **en lecture seule**
+  (Wazuh, OPNsense) transmis aux spécialistes et au vérificateur des missions dépendantes ;
+  `/observe`, `GET /lab/observations/{vm}` — [documentation/LAB.md](documentation/LAB.md).
 - **MCP** (stdio) : `python -m aiorg mcp` — état, agents, missions ; **sans** outil
   d'approbation.
 - **CLI** : `python -m aiorg …`.

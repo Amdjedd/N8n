@@ -2,8 +2,32 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnement sémantique.
 
-## [Non publié]
+## [0.5.0] — 2026-12-01 — relevés réels du laboratoire en lecture seule
 
+### Ajouté
+- **Intégrations Wazuh et OPNsense en lecture seule** (`aiorg/lab/observers.py`, ADR-022,
+  `documentation/LAB.md`) : version, démons, agents, journaux du serveur et conformité SCA (Wazuh) ;
+  état du système, interfaces, synthèse du journal du pare-feu (OPNsense).
+- **Verrou de lecture** côté client (`aiorg/lab/readonly.py`) : liste blanche (méthode, chemin),
+  refus avant tout envoi réseau ; aucune méthode d'écriture exposée ; secrets lus dans
+  l'environnement, jamais journalisés ; valeurs issues des VM nettoyées et bornées (injection).
+- **Missions** : relevé réel des VM joignables dont dépend la demande, transmis comme DONNÉES aux
+  spécialistes et au vérificateur ; message du Manager, audit `lab.observation`, section
+  « Observations réelles du laboratoire » dans le rapport, incertitude `[Observation]` pour toute
+  rubrique non relevée.
+- **Sondes applicatives** (`probe: banner|http|https`) : une réponse du service est exigée ; corrige
+  le faux « joignable » des redirections NAT VirtualBox.
+- Commande `/observe <wazuh|opnsense>`, API `GET /lab/observations/{vm}`.
+- Variables `WAZUH_API_*`, `OPNSENSE_API_*` (`.env`, transmises au conteneur), rubriques `probe`,
+  `api`, `observations` dans `config/lab.yaml`.
+
+### Modifié
+- Tests isolés de la configuration locale du poste (`AIORG_LOCAL_CONFIG_DIR`) : jamais d'adresse
+  réelle de VM ni de secret dans les tests.
+- SECURITY.md : les identifiants en lecture seule du lab sont l'exception (ADR-022) ; tout
+  identifiant capable de modifier reste dans n8n.
+
+### Laboratoire (avant v0.5.0, même journée)
 - Laboratoire : adresses des VM renseignées localement ; sonde réelle : Kali joignable, Wazuh et
   OPNsense injoignables (réseau interne VirtualBox `LAB_LAN`) ; redirections NAT `127.0.0.1`
   ajoutées (sans effet tant que les invités ne configurent pas leur carte NAT) ; faux positif TCP

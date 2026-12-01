@@ -13,7 +13,7 @@ from .communication.bus import MessageBus
 from .config import Settings
 from .db import Database
 from .events import EventBus
-from .lab import LabMonitor
+from .lab import LabMonitor, LabObserver
 from .manager import ConsultationEngine, Manager
 from .memory import HashingEmbedder, MemoryStore, OllamaEmbedder
 from .models import Actor
@@ -44,6 +44,7 @@ class Container:
     policy_cfg: dict[str, Any]
     limits_cfg: dict[str, Any]
     lab: Any = None
+    observer: Any = None
 
     def health(self) -> dict[str, Any]:
         return {
@@ -147,9 +148,14 @@ def build_container(settings: Settings | None = None, mock_responder=None,
                   policy_cfg=policy_cfg, limits_cfg=limits_cfg)
     commands.health = c.health
     # Cycle de vie : la décision rend la main au Manager ; l'environnement du lab est revérifié avant exécution.
-    lab = LabMonitor(settings.load_yaml("lab"))
+    lab_cfg = settings.load_yaml("lab")
+    lab = LabMonitor(lab_cfg)
     manager.lab = lab
     c.lab = lab
+    # Observations réelles en lecture seule (Wazuh, OPNsense) : données transmises aux missions.
+    observer = LabObserver(lab_cfg)
+    manager.observer = observer
+    c.observer = observer
     approvals.mission_check = manager.mission_problem
     approvals.on_settled = manager.reconcile
 

@@ -37,6 +37,7 @@ BOT_COMMANDS = [
     ("create", "Créer un spécialiste"), ("status", "État des missions"),
     ("pending", "Approbations en attente"), ("approve", "Approuver"), ("reject", "Rejeter"),
     ("retry", "Reprendre une exécution bloquée"), ("lab", "État des VM du laboratoire"),
+    ("observe", "Relevé Wazuh / OPNsense en lecture seule"),
     ("rerun", "Relancer une mission"), ("testapproval", "Test contrôlé du cycle d'approbation"),
     ("stop", "Arrêter une mission"), ("killswitch", "ARRÊT D'URGENCE"), ("resume", "Reprise"),
     ("budget", "Coûts"), ("reference", "Référentiel validé du vérificateur"),

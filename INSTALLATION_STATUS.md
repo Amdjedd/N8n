@@ -1,6 +1,6 @@
 # État d'installation et d'avancement
 
-Dernière mise à jour : 2026-12-01 (v0.4.0 : cycle d'approbation durable, disponibilité du laboratoire) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
+Dernière mise à jour : 2026-12-01 (v0.5.0 : relevés réels du laboratoire en lecture seule) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
 Dépôt : `https://github.com/Amdjedd/N8n`
 
 ## Synthèse
@@ -25,7 +25,8 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Identité Git | ✅ | ✅ 5 commits réattribués à Amdjedd (noreply), vérifié sur GitHub | — |
 | Vérification indépendante (v0.3.0) | ✅ | ✅ 33 tests (mock) | ⚠ opérationnelle sur 10 missions réelles ; mission piégée : sans référentiel 2 justes / 6, avec référentiel 1 juste, 1 partielle, 1 fausse (avant garde-fous v0.3.2) — voir ci-dessous |
 | Cycle d'approbation (v0.4.0) | ✅ | ✅ 26 tests (simulation) + migration PostgreSQL | ✅ migration de production, #4 et M7d7bce9b0f97 débloquées, approbation et refus réels depuis Telegram après redémarrage |
-| Détection des VM du lab (v0.4.0) | ✅ | ✅ simulation (VM éteintes, multiples, reprise) | ⚠ 2026-12-01 : adresses renseignées (`config/local/lab.yaml`) ; sonde réelle (`GET /lab` en production) : Kali, OPNsense, Wazuh **joignables** (réponse applicative vérifiée : SSH, HTTP, API) |
+| Détection des VM du lab (v0.4.0, sondes applicatives v0.5.0) | ✅ | ✅ simulation (VM éteintes, multiples, reprise, serveur muet) | ✅ sondes réelles en production (19 h 57) : OPNsense `up` (http), Kali `up` (banner), Wazuh `down` (https : l'invité ne répond plus, alors qu'une sonde TCP l'aurait déclaré joignable) |
+| Relevés du lab en lecture seule (v0.5.0) | ✅ | ✅ 31 tests (simulation) | ✅ OPNsense : relevé réel et mission réelle M406f8690b381 ; ⚠ Wazuh : client non validé en réel (VM muette au moment du test) |
 | Console du workflow global (v0.3.0) | ✅ | ✅ 7 tests + instance de test visualisée | ✅ API, statuts réels et trace réelle (36 événements, 0 incohérence) ; ⚠ page vue en production par le propriétaire uniquement |
 
 ## Validé dans l'environnement cloud (Linux, Docker 29)
@@ -50,9 +51,8 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 - Console graphique : affichage en production non vu par Claude (jeton de production réservé au
   propriétaire) ; état d'activation des workflows n8n non lisible (API n8n non configurée).
 - PSScriptAnalyzer.
-- Intégrations Wazuh, OPNsense, Kali : **non validées en réel**. Les trois VM sont joignables et les
-  comptes API en lecture vérifiés (2026-12-01, § Accès au laboratoire), mais aucune intégration ne
-  consomme encore ces API.
+- Intégrations : OPNsense **validée en réel** en lecture (v0.5.0) ; Wazuh **non validée en réel**
+  (client testé en simulation ; VM muette lors de la validation) ; aucune action réelle sur le lab.
 
 ### Accès au laboratoire depuis l'orchestrateur (2026-12-01)
 
@@ -66,7 +66,7 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Secrets API | renouvelés par le propriétaire et inscrits par lui dans `.env` ; jamais affichés ni journalisés |
 | OPNsense, après configuration de la carte NAT par le propriétaire | **joignable** : HTTP 80 via `127.0.0.1:8081` (depuis Windows et depuis le conteneur, `host.docker.internal:8081`) ; HTTPS 443 (8443) ne répond pas |
 | Compte API OPNsense (lecture seule, propriétaire) | **valide et limité**, testé en GET uniquement : clé invalide → 401 ; `core/system/status`, `interfaces/overview/interfacesInfo`, `diagnostics/firewall/log` → 200 ; `core/firmware/status`, `firewall/alias/searchItem`, `diagnostics/interface/getInterfaceNames` → 403. Refus d'écriture **non testé** (aucune requête d'écriture envoyée) |
-| Wazuh, après configuration de la carte NAT par le propriétaire | **joignable** : API 55000 (401 sans identifiant) et SSH 2222 via `127.0.0.1`, depuis Windows et depuis le conteneur ; Wazuh v4.14.9 |
+| Wazuh, après configuration de la carte NAT par le propriétaire | **joignable** à 19 h (puis **muet** à 19 h 50 : ni API ni SSH ; à revoir dans la VM) : API 55000 (401 sans identifiant) et SSH 2222 via `127.0.0.1`, depuis Windows et depuis le conteneur ; Wazuh v4.14.9 |
 | Compte API Wazuh (propriétaire) | **valide, lecture seule** : identifiants invalides → 401 ; authentification → 200 ; `/agents` → 3 agents (1 actif, 2 déconnectés) ; politique effective (`/security/users/me/policies`) : 16 actions, toutes en lecture (`agent:read`, `manager:read`, `rules:read`…), **aucune** action d'écriture. Aucune requête d'écriture envoyée |
 | Service | `/lab` en production (après redémarrage de l'orchestrateur, aucune mission en cours) : wazuh `up`, opnsense `up`, kali `up` |
 | Limites | joignable ≠ intégré : l'orchestrateur ne lit pas encore les API (intégrations à développer) ; sonde `/lab` TCP seule (faux positif possible sur une redirection NAT si l'invité cesse de répondre) ; OPNsense en HTTP seulement ; certificat Wazuh auto-signé |
@@ -106,6 +106,33 @@ Modèles : `qwen3:8b`, `qwen3:30b-a3b`, `nomic-embed-text` (mesures : `documenta
 | 14 | Synchronisation GitHub | ✅ | `sync.ps1 push` de 6 commits réels, identité Amdjedd |
 | — | Claude | ⏸ | non configuré (décision du propriétaire, à faire plus tard) |
 | — | Vérification indépendante | ✅ | v0.3.0 : intégrée au cycle du Manager, validée sur missions réelles (section suivante) |
+
+### Évolution v0.5.0 — relevés réels du laboratoire en lecture seule (2026-12-01)
+
+Intégrations Wazuh et OPNsense en lecture seule, sondes applicatives, relevé transmis aux missions
+(ADR-022, `documentation/LAB.md`). Sauvegarde préalable
+`aiorg-20261201-195633-pre-lab-observations.zip` (vérifiée).
+
+| Vérification | Niveau | Résultat |
+|---|---|---|
+| Suite complète (SQLite) | simulation | 200 réussis, 3 ignorés (PostgreSQL jetable non relancé : aucun changement de schéma) |
+| Tests des intégrations (`test_lab_observations.py`) | simulation | 31 réussis : verrou de lecture (requêtes refusées avant envoi), relevés, jeton expiré, rubrique refusée déclarée, identifiants absents, valeurs piégées nettoyées, sondes applicatives contre serveurs muets, mission, vérificateur, `/observe`, API |
+| Formes des réponses | réel | relevées sur les vraies API avant écriture des clients (OPNsense ; Wazuh : authentification seulement, VM devenue muette ensuite) |
+| Reconstruction v0.5.0 | réel | orchestrator healthy, secrets présents dans le conteneur (valeurs non affichées), exécuteur `dryrun` |
+| `/lab` en production | réel | OPNsense `up` (http), Kali `up` (banner), Wazuh `down` (https) — faux positif TCP éliminé |
+| `GET /lab/observations/opnsense` | réel | 3 rubriques : état système, 6 interfaces, 200 entrées du journal (pass 198, block 2) ; aucun secret dans la réponse |
+| `GET /lab/observations/wazuh` | réel | non interrogé (VM injoignable) : comportement attendu |
+| Mission réelle M406f8690b381 (network-expert, OPNsense) | réel | relevé joint à la tâche (1 021 car.) ; audit `lab.observation` ; vérificateur gemma3:12b : 2 faits **vérifiés contre le relevé** (blocage DNS de 10.0.2.15, OPT1 sans trafic), verdict « réserves » ; section « Observations réelles » dans le rapport ; 20 min ; aucune action proposée |
+| Secrets | réel | absents du rapport, de l'audit et des réponses API ; chaîne d'audit intègre |
+
+Défauts constatés sur la mission réelle (qualité des modèles, non bloquants) : références inventées
+(« RFC 5303 », « RFC 783 », NIST) toujours non signalées ; l'arbitrage du Manager a jugé
+« problématique » l'absence de trafic Wazuh dans le journal du pare-feu, alors que les agents du
+LAN joignent le serveur Wazuh sans traverser OPNsense (même sous-réseau) : conclusion non
+démontrée, signalée « contestée » par le contrôle final.
+
+Non validé en réel : client Wazuh (VM muette au moment de la validation) ; alertes Wazuh (indexeur
+non configuré) ; OPNsense en HTTPS.
 
 ### Évolution v0.4.0 — cycle d'approbation durable, disponibilité du laboratoire (2026-12-01)
 

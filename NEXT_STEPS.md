@@ -10,6 +10,11 @@ après redémarrage de Windows : voir `INSTALLATION_STATUS.md` § Installation H
 Vérification indépendante intégrée au cycle du Manager (ADR-018, `documentation/VERIFICATION.md`) ;
 console graphique du workflow global `http://127.0.0.1:8800/ui` (ADR-019, `documentation/WORKFLOW.md`).
 
+## Fait le 2026-12-01 (v0.5.0)
+
+Relevés réels en lecture seule (Wazuh, OPNsense) transmis aux missions, sondes applicatives,
+`/observe` (ADR-022, `documentation/LAB.md`) ; OPNsense validé en réel (mission M406f8690b381).
+
 ## Fait le 2026-12-01 (v0.4.0)
 
 Cycle d'approbation durable (ADR-020) et détection des VM du laboratoire (ADR-021) ; mission
@@ -17,23 +22,25 @@ M7d7bce9b0f97 débloquée ; approbation et refus réels validés depuis Telegram
 
 ## Immédiat
 
-1. **Laboratoire joignable** (2026-12-01 : Wazuh, OPNsense, Kali ; comptes API en lecture vérifiés).
-   Reste : OPNsense en HTTPS ; sonde `/lab` applicative (HTTP/bannière) plutôt que TCP seul ;
-   intégrations en lecture (alertes et agents Wazuh, état et journaux OPNsense) dans les missions ;
-   rendre bloquant le contrôle anti-secrets avant publication.
-2. **Compléter le référentiel validé** avec les faits propres au lab (plages IP, VLAN, versions,
+1. **Wazuh muet depuis 19 h 50** (API et SSH ne répondent plus par la redirection NAT ; la VM tourne) :
+   vérifier dans la VM que la carte NAT garde son adresse (configuration persistante, netplan).
+   Puis `/lab` (doit passer à `up`), `/observe wazuh`, une mission dépendante : seule étape manquante
+   pour valider en réel le client Wazuh (v0.5.0).
+2. Lab : OPNsense en HTTPS ; alertes Wazuh via l'indexeur (compte en lecture dédié) ; rendre
+   bloquant le contrôle anti-secrets de `scripts\sync.ps1` (comparaison avec les valeurs de `.env`).
+3. **Compléter le référentiel validé** avec les faits propres au lab (plages IP, VLAN, versions,
    ports des autres services) : `/reference <fait sourcé>`. *(Fait Wazuh inscrit le 2026-12-01 ;
    mission test relancée 3 fois, voir `INSTALLATION_STATUS.md` v0.3.2.)*
-3. **Claude** (décision du propriétaire, reportée) : écrire soi-même `ANTHROPIC_API_KEY` dans `.env`,
+4. **Claude** (décision du propriétaire, reportée) : écrire soi-même `ANTHROPIC_API_KEY` dans `.env`,
    puis `scripts\stop.ps1; scripts\start.ps1` ; tester un appel bref, `/budget`, le plafond
    `AIORG_DAILY_BUDGET_USD` et le repli local. Usages : synthèse du Manager, modèle de comparaison
    du vérificateur (profil `verification`).
-4. Ouvrir la console (`scripts\ui.ps1 -CopyToken`) sur une vraie mission ; après la prochaine
+5. Ouvrir la console (`scripts\ui.ps1 -CopyToken`) sur une vraie mission ; après la prochaine
    sauvegarde et le prochain test de restauration planifiés, les blocs correspondants doivent passer
    de « inconnu » à « actif ».
-5. Adapter le périmètre lab : `config\local\policy.yaml` → `lab_scope` (réseaux réels du lab).
-6. Conserver `N8N_ENCRYPTION_KEY` dans un gestionnaire de mots de passe (si ce n'est pas fait).
-7. Mesurer un débat complet (désormais avec vérification) avec `max_seconds: 3600` et ajuster.
+6. Adapter le périmètre lab : `config\local\policy.yaml` → `lab_scope` (réseaux réels du lab).
+7. Conserver `N8N_ENCRYPTION_KEY` dans un gestionnaire de mots de passe (si ce n'est pas fait).
+8. Mesurer un débat complet (désormais avec vérification) avec `max_seconds: 3600` et ajuster.
 
 ## Court terme
 
