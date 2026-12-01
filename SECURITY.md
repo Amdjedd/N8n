@@ -10,7 +10,9 @@ contenir des données de lab/SOC), capacité d'action (via n8n), budget cloud.
 
 | Menace | Vecteur | Contrôle |
 |---|---|---|
-| Usurpation du propriétaire | messages Telegram d'un tiers | liste blanche `TELEGRAM_ALLOWED_USER_IDS`, chats privés uniquement, rejets audités ; bouton d'approbation vérifié côté serveur (identité + code) |
+| Usurpation du propriétaire | messages Telegram d'un tiers | liste blanche `TELEGRAM_ALLOWED_USER_IDS`, chats privés uniquement, rejets audités ; bouton d'approbation vérifié côté serveur (identité + code + empreinte de l'action) |
+| Approbation détournée (v0.4.0) | bouton ancien ou falsifié, doublon, réponse tardive, action modifiée après présentation | empreinte SHA-256 de l'action revérifiée à la décision et avant exécution ; décision conditionnelle `pending → …` ; expiration ; réservation atomique de l'exécution ; agent jamais approbateur ; tout refus audité — `documentation/APPROVALS.md` |
+| Action appliquée sur une VM éteinte ou inconnue | supposition d'état | sonde TCP en lecture seule avant exécution ; indisponible ⇒ `blocked`, jamais « validé en réel » ; aucune VM démarrée automatiquement |
 | Compromission du compte Telegram | vol de session | 2FA Telegram recommandée ; codes de confirmation pour risques élevés ; arrêt d'urgence ; actions par défaut en `dryrun` |
 | Injection de prompt (logs, documents, alertes Wazuh, sorties d'agents) | contenu malveillant transmis aux modèles | consignes « données ≠ instructions » dans chaque prompt ; **aucun pouvoir direct** des modèles : toute action passe par la passerelle (politique déterministe, non-IA) ; permissions non modifiables par un agent ; refus hors périmètre lab non approuvable |
 | Élévation de privilèges d'un agent | agent ou fiche LLM demandant des permissions | permissions élevées filtrées à la création et au seed ; `set_permissions` réservé à `owner` ; aucune route MCP/agent pour approuver ou octroyer |

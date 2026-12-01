@@ -26,6 +26,10 @@ lab_scope:
 # Durée de validité d'une demande d'approbation
 approval_ttl_minutes: 60
 
+# Délai au-delà duquel une décision enregistrée mais non exécutée (VM éteinte, redémarrage)
+# n'est plus reprise : une nouvelle approbation est alors exigée.
+approval_resume_hours: 24
+
 # Risques "high" et "critical" : un code de confirmation est exigé
 # (inclus dans le bouton Telegram, ou /approve <id> <code>).
 confirmation_code_for: [high, critical]
@@ -43,6 +47,9 @@ actions:
   communication.external:  { risk: high,     approval: required, permission: comms.external }
   spend:                   { risk: high,     approval: required, permission: spend }
   offensive.test:          { risk: high,     approval: required, permission: offensive.lab, scope: lab_only }
+  # Test contrôlé du cycle d'approbation (/testapproval) : action interne sans effet,
+  # jamais transmise à l'exécuteur ; risque high pour éprouver aussi le code de confirmation.
+  selftest.noop:           { risk: high,     approval: required }
   # Tout type d'action inconnu est traité comme sensible
   unknown:                 { risk: high,     approval: required }
 

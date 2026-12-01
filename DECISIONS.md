@@ -122,6 +122,27 @@ par le référentiel validé (contestée d'office) et dérive de correction (por
 signalés au Manager). Ces contrôles ne valident jamais rien : ils ne peuvent que retirer une
 validation ou ajouter une alerte.
 
+## ADR-020 — Cycle d'approbation durable, statut de mission dérivé des approbations [acceptée]
+**Contexte.** Une mission restait `awaiting_approval` après une décision valide : statut calculé une
+seule fois en fin d'analyse, service d'approbation sans lien avec le Manager, exécution non
+durable (2026-12-01, M7d7bce9b0f97).
+**Décision.** La table `approvals` est la source de vérité : décision (`status`) et exécution
+(`exec_status`) séparées ; réservation atomique de l'exécution ; empreinte de l'action présentée ;
+le Manager recalcule le statut de la mission après chaque évènement et au démarrage ; une
+exécution interrompue n'est jamais rejouée automatiquement ; Telegram au plus une fois (offset
+persisté). **Conséquences.** `completed` n'est atteint qu'après exécution ou simulation achevée ;
+une mission peut être `blocked` (reprise `/retry`) ; les anciennes décisions sont migrées sans
+perte. Voir `documentation/APPROVALS.md`.
+
+## ADR-021 — Disponibilité des VM du laboratoire vérifiée, jamais supposée [acceptée]
+**Contexte.** Les VM du lab (Wazuh, OPNsense, Kali) peuvent être éteintes ; une mission ou une
+action ne doit pas être déclarée réussie ou validée sans elles.
+**Décision.** Sonde TCP en lecture seule (`config/lab.yaml`, adresses dans `config/local/`) ; adresse
+non renseignée ⇒ « inconnu » = indisponible ; dépendances identifiées dans la demande et l'action ;
+exécution réelle bloquée et validation réelle refusée si indisponible ; aucune VM démarrée
+automatiquement. **Conséquences.** Les intégrations Wazuh/OPNsense/Kali restent « non validées en
+réel » tant que les VM n'ont pas été démarrées par le propriétaire et testées.
+
 ## ADR-019 — Console graphique du workflow global sans dépendance externe [acceptée]
 **Contexte.** Besoin d'une vue unique, interactive et fidèle de toute l'infrastructure, avec suivi
 des exécutions réelles. React Flow était envisagé.

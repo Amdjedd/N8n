@@ -10,11 +10,17 @@ après redémarrage de Windows : voir `INSTALLATION_STATUS.md` § Installation H
 Vérification indépendante intégrée au cycle du Manager (ADR-018, `documentation/VERIFICATION.md`) ;
 console graphique du workflow global `http://127.0.0.1:8800/ui` (ADR-019, `documentation/WORKFLOW.md`).
 
+## Fait le 2026-12-01 (v0.4.0)
+
+Cycle d'approbation durable (ADR-020) et détection des VM du laboratoire (ADR-021) ; mission
+M7d7bce9b0f97 débloquée ; approbation et refus réels validés depuis Telegram.
+
 ## Immédiat
 
-1. **Statut de mission après approbation** : une mission reste `awaiting_approval` après la
-   décision du propriétaire (constaté sur M7d7bce9b0f97, approbation #4 approuvée en dry-run, règle
-   fausse « 1515 seul » non exécutée) — ajouter la transition vers `completed`.
+1. **Renseigner les adresses des VM du lab** dans `config/local/lab.yaml` (Wazuh, OPNsense, Kali),
+   puis, VM démarrées par le propriétaire : `/lab` (sondes réelles), une mission dépendante et une
+   action approuvée en dry-run ; ensuite seulement envisager `AIORG_EXECUTOR=n8n`.
+   *(Cycle d'approbation corrigé le 2026-12-01, v0.4.0 : `documentation/APPROVALS.md`.)*
 2. **Compléter le référentiel validé** avec les faits propres au lab (plages IP, VLAN, versions,
    ports des autres services) : `/reference <fait sourcé>`. *(Fait Wazuh inscrit le 2026-12-01 ;
    mission test relancée 3 fois, voir `INSTALLATION_STATUS.md` v0.3.2.)*

@@ -43,8 +43,18 @@ from ..utils.text import truncate
 from .consultation import UNAVAILABLE, ConsultationEngine, MissionContext
 from .report import render_report
 from .verification import STATUS_FR, VerificationEngine, VerificationReport, render_for_manager
+from ..approval.service import DECISION_FR, EXEC_FR
+from ..lab import LabMonitor
 
 log = logging.getLogger("aiorg.manager")
+
+# Cycle de vie d'une mission après l'analyse (voir documentation/APPROVALS.md) :
+#   awaiting_approval -> approved -> executing -> completed | partial | failed
+#                     -> rejected | expired | cancelled        ; blocked (VM, arrêt d'urgence) -> /retry
+APPROVAL_PHASE = ("awaiting_approval", "approved", "executing", "blocked")
+APPROVAL_TERMINAL = ("completed", "partial", "rejected", "expired", "cancelled", "failed")
+STOPPABLE_APPROVAL_PHASE = ("awaiting_approval", "approved", "blocked")
+TRACK_HEADER = "## 10. Suivi des approbations et de l'exécution"
 
 PLANNER_TASK = """Planifie la mission ci-dessous. Réponds UNIQUEMENT en JSON :
 {{"objective": "...", "mode": "single|consult|debate", "subtasks": [{{"agent_id": "...", "task": "..."}}],
@@ -105,6 +115,8 @@ class Manager:
         self.limits_cfg = limits_cfg or {}
         self.limits = MissionLimits.from_config(self.limits_cfg.get("mission"))
         self._threads: dict[str, threading.Thread] = {}
+        self._reconcile_lock = threading.RLock()
+        self.lab = None  # LabMonitor (container) : disponibilité des VM du laboratoire
 
     # -- persistance missions ---------------------------------------------------------
     def _update(self, mission_id: str, **values: Any) -> None:
@@ -156,13 +168,184 @@ class Manager:
 
     def stop_mission(self, mission_id: str, actor: Actor) -> bool:
         m = self.get_mission(mission_id)
-        if not m or m["status"] not in ("pending", "running"):
+        if not m or m["status"] not in ("pending", "running") + STOPPABLE_APPROVAL_PHASE:
             return False
         self.bus.stop(mission_id)
         self._update(mission_id, status="stopped")
-        self.audit.record(actor.label, "mission.stopped", {"mission_id": mission_id})
+        cancelled = self.approvals.cancel_for_mission(mission_id, f"mission arrêtée par {actor.label}")
+        self.audit.record(actor.label, "mission.stopped", {"mission_id": mission_id, "from": m["status"],
+                                                           "approvals_cancelled": cancelled})
         self.events.publish("mission.stopped", {"mission_id": mission_id})
         return True
+
+    # -- cycle de vie après approbation -------------------------------------------------------
+    def mission_problem(self, mission_id: str) -> str | None:
+        """Contrôle avant décision : la mission doit exister et ne pas être close par arrêt/échec."""
+        m = self.get_mission(mission_id)
+        if not m:
+            return "introuvable ou supprimée"
+        if m["status"] in ("stopped", "failed", "cancelled"):
+            return f"au statut « {m['status']} »"
+        return None
+
+    @staticmethod
+    def derive_status(items: list[dict[str, Any]], base: str = "completed") -> str | None:
+        """Statut d'une mission en phase d'approbation, déduit de ses demandes (source de vérité : table
+        approvals). Une approbation seule ne termine jamais une mission : il faut une exécution achevée
+        (réelle, transmise et confirmée, ou simulée en dry-run)."""
+        if not items:
+            return None
+        dec = [i["status"] for i in items]
+        ex = [i.get("exec_status") for i in items if i["status"] == "approved"]
+        if any(e in ("running", "dispatched") for e in ex):
+            return "executing"
+        if "queued" in ex:
+            return "approved"
+        if "pending" in dec:
+            return "awaiting_approval"
+        if "blocked" in ex:
+            return "blocked"
+        if any(e in ("failed", "interrupted") for e in ex):
+            return "failed"
+        if ex:
+            return "partial" if (len(ex) < len(dec) or base == "partial") else "completed"
+        if "rejected" in dec:
+            return "rejected"
+        if "expired" in dec:
+            return "expired"
+        return "cancelled"
+
+    def reconcile(self, mission_id: str, reason: str = "") -> str | None:
+        """Le Manager reprend la main après une décision, une exécution ou un redémarrage."""
+        with self._reconcile_lock:
+            m = self.get_mission(mission_id)
+            if not m:
+                return None
+            result = dict(m.get("result") or {})
+            in_phase = m["status"] in APPROVAL_PHASE or (
+                m["status"] in APPROVAL_TERMINAL and result.get("approval_phase"))
+            if not in_phase:
+                return m["status"]
+            items = self.approvals.for_mission(mission_id)
+            new = self.derive_status(items, result.get("analysis_status", "completed"))
+            if new is None:
+                return m["status"]
+            result.update(approval_phase=True, approvals=[self._approval_view(i) for i in items])
+            report = self._with_tracking(m.get("report") or "", new, items)
+            values: dict[str, Any] = {"result": result, "report": report}
+            if new == "failed":
+                failed = [i for i in items if i.get("exec_status") in ("failed", "interrupted")]
+                values["error"] = "; ".join(f"action #{i['id']} : {(i.get('result') or {}).get('reason', '')}"
+                                            for i in failed)[:1000]
+            if new != m["status"]:
+                values["status"] = new
+            self._update(mission_id, **values)
+            if new == m["status"]:
+                return new
+            self.audit.record("agent:manager", "mission.status",
+                              {"mission_id": mission_id, "from": m["status"], "to": new, "reason": reason})
+            summary = "; ".join(f"#{i['id']} {DECISION_FR.get(i['status'], i['status'])}"
+                                + (f", {EXEC_FR.get(i.get('exec_status'), i.get('exec_status'))}"
+                                   if i["status"] == "approved" else "") for i in items)
+            self.bus.send(mission_id, "manager", "owner", MessageType.DECISION,
+                          f"Suivi des actions : mission {m['status']} → {new} ({reason}). {summary}",
+                          payload={"lifecycle": {"from": m["status"], "to": new, "reason": reason},
+                                   "approvals": result["approvals"]})
+            self.events.publish("mission.updated", {
+                "mission_id": mission_id, "title": m["title"], "from": m["status"], "to": new, "reason": reason,
+                "terminal": new in APPROVAL_TERMINAL or new in ("failed", "blocked"),
+                "actions": result["approvals"], "dry_run": self.approvals.dry_run})
+            return new
+
+    @staticmethod
+    def _approval_view(i: dict[str, Any]) -> dict[str, Any]:
+        r = i.get("result") or {}
+        return {"approval_id": i["id"], "decision": i["status"], "exec_status": i.get("exec_status"),
+                "decided_by": i.get("decided_by"), "risk": i["risk"],
+                "description": truncate((i.get("action") or {}).get("description", ""), 200),
+                "reason": truncate(str(r.get("reason") or ""), 300),
+                "dry_run": bool(r.get("dry_run")), "executed": bool(r.get("executed")),
+                "validated_real": bool(r.get("validated_real")),
+                "environment": LabMonitor.describe(r["environment"]) if r.get("environment") else ""}
+
+    def _with_tracking(self, report: str, status: str, items: list[dict[str, Any]]) -> str:
+        base = report.split(TRACK_HEADER)[0].rstrip()
+        lines = ["", "", TRACK_HEADER,
+                 f"_Mis à jour le {utcnow():%Y-%m-%d %H:%M} UTC · statut de la mission : **{status}** · "
+                 f"exécuteur : `{getattr(self.approvals.executor, 'name', '?')}`_", ""]
+        for i in items:
+            v = self._approval_view(i)
+            line = f"- #{i['id']} [{i['risk']}] {DECISION_FR.get(i['status'], i['status'])}"
+            if i.get("decided_by") and i["decided_by"] != "system":
+                line += f" par {i['decided_by']}"
+            if i.get("decided_at"):
+                line += f" le {i['decided_at']:%Y-%m-%d %H:%M} UTC"
+            if i["status"] == "approved":
+                line += f" · exécution : {EXEC_FR.get(i.get('exec_status'), i.get('exec_status'))}"
+            if v["reason"]:
+                line += f" — {v['reason']}"
+            lines.append(line)
+            if v["environment"]:
+                lines.append(f"  - environnement : {v['environment']}"
+                             + ("" if v["validated_real"] else " — **non validé en conditions réelles**"))
+        return base + "\n".join(lines) + "\n"
+
+    def recover(self) -> dict[str, Any]:
+        """Au démarrage du service : missions interrompues, décisions enregistrées, statuts à réconcilier."""
+        alive = {mid for mid, t in self._threads.items() if t.is_alive()}
+        with self.db.connect() as conn:
+            rows = [dict(r) for r in conn.execute(select(missions.c.id, missions.c.status).where(
+                missions.c.status.in_(["pending", "running", *APPROVAL_PHASE]))).mappings().all()]
+        interrupted = []
+        for r in rows:
+            if r["status"] in ("pending", "running") and r["id"] not in alive:
+                self._update(r["id"], status="failed",
+                             error="interrompue : service redémarré pendant l'analyse (/rerun pour relancer)")
+                self.audit.record("system", "mission.interrupted", {"mission_id": r["id"], "from": r["status"]})
+                self.events.publish("mission.failed", {"mission_id": r["id"],
+                                                       "error": "interrompue par un redémarrage du service"})
+                interrupted.append(r["id"])
+        summary = self.approvals.recover()
+        reconciled = {}
+        for r in rows:
+            if r["status"] in APPROVAL_PHASE:
+                reconciled[r["id"]] = self.reconcile(r["id"], "reprise au démarrage")
+        out = {"missions_interrupted": interrupted, "missions_reconciled": reconciled, **summary}
+        self.audit.record("system", "service.recovered", out)
+        return out
+
+    SELFTEST_TYPE = "selftest.noop"
+
+    def start_approval_selftest(self, actor: Actor, label: str = "") -> tuple[str, int | None]:
+        """Test contrôlé du cycle d'approbation, sans modèle, sans VM et sans effet : une mission réelle
+        dont l'unique action (selftest.noop) est traitée en interne et n'atteint JAMAIS l'exécuteur."""
+        if actor.kind != "owner":
+            raise PermissionError("propriétaire uniquement")
+        title = f"Test contrôlé du cycle d'approbation {label}".strip()
+        mid = self.create_mission(title, actor, mode="selftest")
+        action = ActionProposal(type=self.SELFTEST_TYPE, description=f"{title} : action sans effet",
+                                command="(aucune — action interne de test, jamais transmise à l'exécuteur)",
+                                target="orchestrateur", justification="Validation de bout en bout : décision "
+                                "Telegram, reprise par le Manager, simulation, audit, notification.")
+        decision, approval_id = self.approvals.submit(action, "manager", [], mid)
+        report = (f"# Rapport de mission {mid}\n\n**Demande :** {title}\n\nMission de test contrôlé : aucune "
+                  "analyse, aucun modèle, aucune VM, aucune commande. Seul le cycle d'approbation est éprouvé.\n")
+        self._update(mid, status="awaiting_approval", report=report,
+                     result={"approval_phase": True, "analysis_status": "completed", "selftest": True,
+                             "actions": [{"approval_id": approval_id, "verdict": decision.verdict}]})
+        self.audit.record(actor.label, "mission.selftest", {"mission_id": mid, "approval_id": approval_id})
+        self.reconcile(mid, "test contrôlé créé")
+        return mid, approval_id
+
+    def assess_environment(self, *texts: str) -> dict[str, Any] | None:
+        if self.lab is None:
+            return None
+        try:
+            return self.lab.assess(*texts)
+        except Exception as exc:  # noqa: BLE001 - l'absence de sonde ne valide jamais rien
+            log.exception("évaluation de l'environnement impossible")
+            return {"dependencies": [], "states": {}, "unavailable": [], "available": False,
+                    "validated_real": False, "error": str(exc)}
 
     def wait(self, mission_id: str, timeout: float | None = None) -> None:
         t = self._threads.get(mission_id)
@@ -526,6 +709,17 @@ class Manager:
                            local_only=bool(mission["local_only"]))
         self._update(mission_id, status="running")
         self.events.publish("mission.started", {"mission_id": mission_id, "title": mission["title"]})
+        # Dépendances du laboratoire : identifiées et sondées AVANT l'analyse ; jamais supposées actives.
+        environment = self.assess_environment(mission["request"])
+        if environment and environment.get("dependencies"):
+            self.bus.send(mission_id, "manager", "broadcast", MessageType.DECISION,
+                          "Environnement du laboratoire : " + LabMonitor.describe(environment)
+                          + ("" if environment["available"] else
+                             " — aucune validation réelle possible pendant cette mission"),
+                          payload={"environment": environment})
+            self.audit.record("agent:manager", "mission.environment",
+                              {"mission_id": mission_id, "dependencies": environment["dependencies"],
+                               "unavailable": environment["unavailable"]})
         plan = MissionPlan(objective=mission["request"])
         responses: dict[str, AgentResponse] = {}
         debate_info: dict[str, Any] | None = None
@@ -601,8 +795,17 @@ class Manager:
         # Une mission arrêtée entre-temps ne doit pas être réécrite comme terminée
         if self.bus.is_stopped(mission_id) and (self.get_mission(mission_id) or {}).get("status") == "stopped":
             return {"mission_id": mission_id, "status": "stopped"}
+        if environment and environment.get("dependencies") and not environment.get("available"):
+            synthesis.uncertainties = list(dict.fromkeys(synthesis.uncertainties + [
+                f"[Environnement] {LabMonitor.describe(environment)} : aucune validation réelle possible ; "
+                "conclusions théoriques, non testées sur le laboratoire (/lab, puis /rerun "
+                f"{mission_id} quand les VM seront disponibles)."]))
         actions = self.submit_actions(mission_id, responses)
-        if any(a["verdict"] == "required" for a in actions) and status == "completed":
+        analysis_status = status
+        open_items = [i for i in self.approvals.for_mission(mission_id)
+                      if i["status"] == "pending" or i.get("exec_status") in ("queued", "running", "blocked")]
+        if open_items and status in ("completed", "partial"):
+            # l'analyse est finie ; la mission ne l'est pas tant que les actions ne sont pas décidées ET exécutées
             status = "awaiting_approval"
         names = {s.id: s.name for s in self.registry.list()}
         vreport = m.verification
@@ -616,8 +819,16 @@ class Manager:
         except Exception:  # noqa: BLE001
             log.exception("mémorisation du rapport impossible")
         result = {"synthesis": synthesis.model_dump(), "actions": actions, "debate": debate_info,
-                  "participants": list(responses), "verification": vreport.model_dump(mode="json")}
+                  "participants": list(responses), "verification": vreport.model_dump(mode="json"),
+                  "environment": environment, "analysis_status": analysis_status,
+                  "approval_phase": status == "awaiting_approval"}
+        if environment and environment.get("dependencies"):
+            report = report.rstrip() + "\n\n**Environnement du laboratoire :** " + LabMonitor.describe(environment) + (
+                "" if environment["available"] else " — **aucune validation réelle** (simulation et analyse seulement)."
+            ) + "\n"
         self._update(mission_id, status=status, report=report, result=result, usage=budget.snapshot())
+        if status == "awaiting_approval":
+            status = self.reconcile(mission_id, "fin de l'analyse") or status
         self.bus.send(mission_id, "manager", "owner", MessageType.REPORT, truncate(synthesis.summary, 2000))
         self.audit.record("agent:manager", "mission.completed",
                           {"mission_id": mission_id, "status": status, "usage": budget.snapshot()})
@@ -626,7 +837,9 @@ class Manager:
                                                   "summary": synthesis.summary,
                                                   "verification": vreport.short(),
                                                   "pending_approvals": [a["approval_id"] for a in actions
-                                                                        if a["approval_id"]]})
+                                                                        if a["approval_id"]],
+                                                  "environment": environment})
+        report = (self.get_mission(mission_id) or {}).get("report") or report
         return {"mission_id": mission_id, "status": status, "report": report, **result}
 
     # -- validation ---------------------------------------------------------------------------------

@@ -13,6 +13,7 @@ from .communication.bus import MessageBus
 from .config import Settings
 from .db import Database
 from .events import EventBus
+from .lab import LabMonitor
 from .manager import ConsultationEngine, Manager
 from .memory import HashingEmbedder, MemoryStore, OllamaEmbedder
 from .models import Actor
@@ -42,6 +43,7 @@ class Container:
     models_cfg: dict[str, Any]
     policy_cfg: dict[str, Any]
     limits_cfg: dict[str, Any]
+    lab: Any = None
 
     def health(self) -> dict[str, Any]:
         return {
@@ -129,6 +131,9 @@ def build_container(settings: Settings | None = None, mock_responder=None,
         return {"executed": True, "internal": True, "memory_id": mid}
 
     approvals.register_internal("agent.create", _agent_create)
+    approvals.register_internal("selftest.noop", lambda item, approver: {
+        "executed": False, "dry_run": True, "internal": True,
+        "reason": "test contrôlé : action interne sans effet, simulée (jamais transmise à l'exécuteur)"})
     approvals.register_internal("memory.write.collective", _memory_collective)
 
     bus = MessageBus(db)
@@ -141,4 +146,19 @@ def build_container(settings: Settings | None = None, mock_responder=None,
                   manager=manager, commands=commands, spend_guard=spend_guard, models_cfg=models_cfg,
                   policy_cfg=policy_cfg, limits_cfg=limits_cfg)
     commands.health = c.health
+    # Cycle de vie : la décision rend la main au Manager ; l'environnement du lab est revérifié avant exécution.
+    lab = LabMonitor(settings.load_yaml("lab"))
+    manager.lab = lab
+    c.lab = lab
+    approvals.mission_check = manager.mission_problem
+    approvals.on_settled = manager.reconcile
+
+    def _env_for(item: dict[str, Any]) -> dict[str, Any]:
+        a = item.get("action") or {}
+        mission = manager.get_mission(item["mission_id"]) if item.get("mission_id") else None
+        texts = [a.get("description", ""), a.get("command") or "", a.get("target") or "",
+                 (mission or {}).get("request", "")]
+        return lab.assess(*texts, fresh=True)
+
+    approvals.env_check = _env_for
     return c

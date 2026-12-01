@@ -1,0 +1,33 @@
+# =====================================================================
+# Machines virtuelles du laboratoire — détection de disponibilité
+# ---------------------------------------------------------------------
+# Avant de lancer une mission ou d'exécuter une action approuvée qui
+# dépend d'une de ces machines, l'orchestrateur vérifie qu'elle répond
+# (simple connexion TCP vers l'un des ports listés).
+#   - hôte vide  -> état « inconnu », traité comme INDISPONIBLE ;
+#   - aucun port ne répond -> « éteinte ou injoignable » ;
+#   - aucune VM n'est jamais démarrée, arrêtée ni modifiée par ce mécanisme.
+# Renseigner les adresses réelles dans config/local/lab.yaml (non versionné), ex. :
+#   machines:
+#     wazuh: { host: 192.168.56.20 }
+# =====================================================================
+
+probe_timeout_s: 1.5
+cache_ttl_s: 20
+
+machines:
+  wazuh:
+    name: "Wazuh (SIEM)"
+    host: ""
+    ports: [55000, 1514, 443]
+    keywords: [wazuh, wazuh-manager, wazuh-agent, authd]
+  opnsense:
+    name: "OPNsense (pare-feu du lab)"
+    host: ""
+    ports: [443, 22]
+    keywords: [opnsense, pfsense]
+  kali:
+    name: "Kali Linux"
+    host: ""
+    ports: [22]
+    keywords: [kali, kali-linux]

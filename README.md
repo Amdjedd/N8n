@@ -19,6 +19,7 @@ traçabilité complète.
 | Domaine | Implémentation |
 |---|---|
 | Manager | planification (explicite → LLM → heuristique), délégation, synthèse, arbitrage, seconde consultation |
+| Approbations | cycle durable décision → exécution → statut de mission, empreinte de l'action, idempotence, reprise après redémarrage, détection des VM du lab indisponibles ([APPROVALS.md](documentation/APPROVALS.md)) |
 | Vérification indépendante | agent `verifier` à contexte isolé et auteurs anonymisés, verdict par affirmation, corrections demandées aux auteurs, revérification, rapport obligatoire pour le Manager ([VERIFICATION.md](documentation/VERIFICATION.md)) |
 | Communication | bus de messages typés persistés : tâche, réponse, question/réponse inter-agents, contestation, revue, vérification, correction, décision, rapport |
 | Débats | tours bornés, arrêt à convergence (plus de contestation), détection d'écart de confiance |

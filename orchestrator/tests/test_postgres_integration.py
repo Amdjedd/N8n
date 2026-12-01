@@ -34,6 +34,31 @@ def test_pgvector_search(pg_container):
     assert "ix_memories_embedding_hnsw" in idx
 
 
+def test_additive_migration_and_lifecycle_on_postgres(pg_container, owner):
+    """Base existante (schéma v0.3.x sans colonnes d'exécution) : migration additive puis cycle complet."""
+    c = pg_container
+    new_cols = ("action_hash", "exec_status", "exec_attempts", "exec_started_at", "exec_finished_at")
+    with c.db.begin() as conn:
+        conn.execute(text("DROP INDEX IF EXISTS ix_approvals_exec_status"))
+        for col in new_cols:
+            conn.execute(text(f"ALTER TABLE approvals DROP COLUMN IF EXISTS {col}"))
+        conn.execute(text("INSERT INTO approvals (agent_id, action_type, action, risk, reasons, status, code, "
+                          "requested_at, expires_at) VALUES ('cyber-expert', 'unknown', '{}', 'high', '[]', "
+                          "'rejected', 'ABC123', now(), now())"))
+    c.db.init_schema()  # redémarrage du service sur l'ancienne base
+    with c.db.connect() as conn:
+        cols = set(conn.execute(text("SELECT column_name FROM information_schema.columns "
+                                     "WHERE table_name='approvals'")).scalars().all())
+        legacy = conn.execute(text("SELECT status, exec_attempts FROM approvals WHERE code='ABC123'")).one()
+    assert set(new_cols) <= cols and tuple(legacy) == ("rejected", 0)  # donnée existante intacte
+    r = c.commands.handle("Fais débattre trois spécialistes sur l'exposition SSH du lab", owner)
+    for a in c.approvals.for_mission(r.mission_id):
+        if a["status"] == "pending":
+            c.approvals.approve(a["id"], owner, a["code"])
+    assert c.manager.get_mission(r.mission_id)["status"] in ("completed", "partial")
+    assert c.audit.verify() == (True, None)
+
+
 def test_full_mission_on_postgres(pg_container, owner):
     c = pg_container
     r = c.commands.handle("Fais débattre trois spécialistes sur l'exposition SSH du lab", owner)

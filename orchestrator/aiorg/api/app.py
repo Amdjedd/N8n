@@ -44,6 +44,7 @@ class AgentCreateIn(BaseModel):
 
 class DecisionIn(BaseModel):
     code: str | None = None
+    action_hash: str | None = None  # empreinte de l'action présentée (facultative, vérifiée si fournie)
 
 
 class KillIn(BaseModel):
@@ -183,13 +184,24 @@ def create_app(c: Container) -> FastAPI:
 
     @app.post("/approvals/{approval_id}/approve")
     def approve(approval_id: int, body: DecisionIn, actor: Actor = Depends(auth)) -> dict[str, Any]:
-        res = guard(c.approvals.approve, approval_id, actor, body.code)
+        res = guard(c.approvals.approve, approval_id, actor, body.code, presented_hash=body.action_hash)
         return {k: v for k, v in res.items() if k != "code"}
 
     @app.post("/approvals/{approval_id}/reject")
     def reject(approval_id: int, actor: Actor = Depends(auth)) -> dict[str, Any]:
         res = guard(c.approvals.reject, approval_id, actor)
         return {k: v for k, v in res.items() if k != "code"}
+
+    @app.post("/approvals/{approval_id}/retry")
+    def retry(approval_id: int, actor: Actor = Depends(auth)) -> dict[str, Any]:
+        result = guard(c.approvals.retry, approval_id, actor)
+        item = c.approvals.get(approval_id) or {}
+        return {"approval_id": approval_id, "exec_status": item.get("exec_status"), "result": result}
+
+    @app.get("/lab")
+    def lab_status(fresh: bool = False, actor: Actor = Depends(auth)) -> dict[str, Any]:
+        """État des VM du laboratoire (sonde TCP en lecture seule ; aucune VM n'est démarrée)."""
+        return c.lab.status_all(fresh=fresh) if c.lab else {}
 
     @app.post("/actions/{approval_id}/result")
     def action_result(approval_id: int, body: ActionResultIn) -> dict[str, str]:

@@ -13,7 +13,9 @@ def submit(c, perms_extra=(), **kw):
     a = ActionProposal(**({"type": "exec.command", "command": "systemctl restart wazuh-agent",
                            "target": "192.168.56.20", "description": "redémarrage"} | kw))
     perms = sorted(set(c.registry.get("cyber-expert").permissions) | set(perms_extra))
-    return c.approvals.submit(a, "cyber-expert", perms, "M000000000000")
+    # depuis v0.4.0 une approbation doit viser une mission existante (sinon : annulée)
+    mid = c.manager.create_mission("Test d'approbation", Actor.owner("test"))
+    return c.approvals.submit(a, "cyber-expert", perms, mid)
 
 
 def test_owner_only_with_code(container, owner):

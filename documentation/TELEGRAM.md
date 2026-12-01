@@ -30,7 +30,8 @@
 | « Montre-moi les agents disponibles » | `/agents` · `/agent <id>` · `/catalog` · `/activate <id>` |
 | « Quel est l'état des projets ? » | `/status` · `/show <id>` · `/report <id>` |
 | « Arrête la mission » | `/stop [id]` |
-| « Approuve cette action » | `/approve [id] [code]` · bouton ✅ · `/reject [id]` · `/pending` |
+| « Approuve cette action » | `/approve [id] [code]` · bouton ✅ · `/reject [id]` · `/pending` · `/retry <id>` (exécution bloquée) · `/testapproval` (test contrôlé sans effet) |
+| — | `/lab` (état des VM du laboratoire, sonde en lecture seule) · `/rerun <mission> [analyse]` |
 | « Arrêt d'urgence » | `/killswitch` · `/resume` |
 | — | `/edit <id> <champ> <valeur>` · `/enable` · `/disable` · `/delete <id> confirmer` |
 | — | `/grant <id> <permission> confirmer` · `/revoke <id> <permission>` |

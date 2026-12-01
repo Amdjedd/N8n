@@ -2,6 +2,43 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnement sémantique.
 
+## [0.4.0] — 2026-12-01 — cycle d'approbation durable et disponibilité du laboratoire
+
+### Corrigé
+- **Mission bloquée en `awaiting_approval` après une décision valide** (M7d7bce9b0f97, approbation
+  #4). Cause : le statut d'une mission n'était calculé qu'à la fin de l'analyse ; le service
+  d'approbation n'avait aucun lien avec le Manager ; ni décision, ni expiration, ni redémarrage ne
+  faisaient évoluer la mission. Désormais `ApprovalService` rend la main au Manager
+  (`Manager.reconcile`) après chaque décision, exécution, expiration, compte rendu et au démarrage ;
+  le statut est dérivé des approbations (`documentation/APPROVALS.md`).
+
+### Ajouté
+- Cycle d'exécution durable : `exec_status` (`queued`, `running`, `simulated`, `executed`,
+  `dispatched`, `failed`, `blocked`, `interrupted`), réservation atomique (idempotence), statuts de
+  mission `approved`, `executing`, `blocked`, `rejected`, `expired`, `cancelled` ; `completed`
+  uniquement après exécution (ou simulation) achevée.
+- Empreinte SHA-256 de l'action présentée (`action_hash`), portée par les boutons Telegram,
+  revérifiée à la décision et avant exécution : action modifiée ⇒ nouvelle approbation.
+- Refus explicites : double approbation, décision tardive après expiration, bouton périmé, mission
+  supprimée ou arrêtée (demandes annulées), agent approbateur ; tous audités.
+- Reprise au démarrage (`Manager.recover`) : décisions non exécutées reprises, exécutions
+  interrompues jamais rejouées, missions orphelines closes, décisions antérieures migrées,
+  notification Telegram.
+- Telegram : offset persisté (pas de rejeu), file des notifications non remises, notification de
+  l'état réel de la mission, commandes `/retry`, `/lab`, `/rerun`, `/testapproval`.
+- Détection des VM du laboratoire (`config/lab.yaml`, `aiorg.lab.LabMonitor`) : sonde TCP en
+  lecture seule, aucune VM démarrée ; dépendances de mission et d'action ; exécution bloquée et
+  validation réelle refusée si une VM est indisponible ; API `GET /lab`, `POST /approvals/{id}/retry`.
+- Migration additive du schéma au démarrage (`Database._add_missing_columns`).
+- 26 tests `test_approval_lifecycle.py` (18 scénarios demandés et compléments) et un test de
+  migration sur PostgreSQL.
+
+### Validé en réel (HP)
+- Migration de la base de production ; #4 ⇒ `simulated`, M7d7bce9b0f97 ⇒ `completed`.
+- Approbation (#5) et refus (#6) depuis Telegram, boutons émis avant un redémarrage de
+  l'orchestrateur : transitions `awaiting_approval → approved → executing → completed` et
+  `awaiting_approval → rejected`, chaîne d'audit intègre.
+
 ## [0.3.2] — 2026-12-01 — référentiel renseigné, garde-fous d'exclusivité et de dérive
 
 ### Ajouté

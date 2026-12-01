@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .approval.permissions import ALL_PERMISSIONS, ELEVATED, PermissionDenied
-from .approval.service import ApprovalError
+from .approval.service import DECISION_FR, EXEC_FR, ApprovalError
 from .budget import MissionStopped
 from .models import Actor
 from .registry.registry import EDITABLE_FIELDS, SYSTEM_AGENTS, RegistryError
@@ -40,7 +40,9 @@ HELP = """Commandes disponibles
 • /grant <id> <permission> confirmer · /revoke <id> <permission>
 • /status — missions · /show <id> — détail · /report <id> — rapport complet
 • /stop [id] — arrêter une mission · /pending — approbations en attente
-• /approve [id] [code] · /reject [id]
+• /approve [id] [code] · /reject [id] · /retry <id> — reprendre une exécution bloquée
+• /lab — état des VM du laboratoire · /rerun <mission> — relancer quand l'environnement est disponible
+• /testapproval — test contrôlé du cycle d'approbation (action sans effet)
 • /killswitch — ARRÊT D'URGENCE · /resume — reprise
 • /budget — coûts · /memory <requête> — rechercher · /validate <mission> — valider un rapport
 • /reference <fait> — ajouter un fait établi au référentiel du vérificateur · /reference — liste
@@ -59,9 +61,14 @@ def _fold(s: str) -> str:
     return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower().strip()
 
 
+HASH_PREFIX = 12  # caractères de l'empreinte d'action portés par les boutons (callback_data <= 64 octets)
+
+
 def approval_buttons(item: dict[str, Any]) -> list[list[dict[str, str]]]:
-    return [[{"text": f"✅ Approuver #{item['id']}", "data": f"apr:{item['id']}:{item['code']}"},
-             {"text": "❌ Rejeter", "data": f"rej:{item['id']}"}]]
+    """Boutons liés à l'action EXACTE présentée : l'empreinte voyage avec la décision."""
+    h = (item.get("action_hash") or "")[:HASH_PREFIX]
+    return [[{"text": f"✅ Approuver #{item['id']}", "data": f"apr:{item['id']}:{item['code']}:{h}"},
+             {"text": "❌ Rejeter", "data": f"rej:{item['id']}:{h}"}]]
 
 
 def format_approval(item: dict[str, Any]) -> str:
@@ -79,6 +86,8 @@ def format_approval(item: dict[str, Any]) -> str:
     if item["risk"] in ("high", "critical"):
         lines.append(f"Confirmation texte : /approve {item['id']} {item['code']}")
     lines.append(f"Expire : {item['expires_at']:%Y-%m-%d %H:%M} UTC")
+    if item.get("action_hash"):
+        lines.append(f"Empreinte de l'action : {item['action_hash'][:HASH_PREFIX]}")
     return "\n".join(lines)
 
 
@@ -417,6 +426,20 @@ class CommandService:
                 return Reply(format_approval(item), buttons=approval_buttons(item))
         return Reply("\n".join(lines))
 
+    @staticmethod
+    def _split_hash(arg: str) -> tuple[str, str | None]:
+        """Extrait l'empreinte « h=<hex> » transmise par un bouton Telegram."""
+        m = re.search(r"(?:^|\s)h=([0-9a-f]{6,64})\b", arg)
+        return (arg.replace(m.group(0), " ").strip(), m.group(1)) if m else (arg, None)
+
+    def _mission_state(self, approval_id: int) -> str:
+        item = self.approvals.get(approval_id) or {}
+        mid = item.get("mission_id")
+        if not mid:
+            return ""
+        m = self.manager.get_mission(mid) or {}
+        return f"\nMission {mid} : {m.get('status', 'introuvable')}"
+
     def _target_approval(self, arg: str) -> tuple[int | None, str | None, str | None]:
         tokens = arg.split()
         code = None
@@ -436,23 +459,87 @@ class CommandService:
     def cmd_approve(self, arg: str, actor: Actor) -> Reply:
         arg = re.sub(r"^(?i:j'?approuve|approuve[rz]?|valide l'action)\s*", "", arg)
         arg = re.sub(r"^(?i:cette action|l'action)\s*", "", arg)
+        arg, presented = self._split_hash(arg)
         aid, code, err = self._target_approval(arg)
         if err:
             return Reply(err)
-        res = self.approvals.approve(aid, actor, code)
+        res = self.approvals.approve(aid, actor, code, presented_hash=presented)
         r = res.get("result") or {}
-        state = ("effectuée" if r.get("executed") else
-                 f"transmise à {r.get('dispatched_to')} (compte rendu à suivre)" if r.get("dispatched") else
-                 "non exécutée")
-        return Reply(f"✅ Approbation #{aid} accordée.\nExécution : {state} — {r.get('reason', '')}".rstrip(" —"))
+        state = EXEC_FR.get(res.get("exec_status"), res.get("exec_status") or "non exécutée")
+        return Reply(f"✅ Approbation #{aid} accordée.\nExécution : {state} — {r.get('reason', '')}".rstrip(" —")
+                     + self._mission_state(aid))
 
     def cmd_reject(self, arg: str, actor: Actor) -> Reply:
         arg = re.sub(r"^(?i:rejette[rz]?|refuse[rz]?)\s*", "", arg)
+        arg, presented = self._split_hash(arg)
         aid, _, err = self._target_approval(arg)
         if err:
             return Reply(err)
-        self.approvals.reject(aid, actor)
-        return Reply(f"❌ Demande #{aid} rejetée.")
+        self.approvals.reject(aid, actor, presented_hash=presented)
+        return Reply(f"❌ Demande #{aid} rejetée : l'action ne sera pas exécutée." + self._mission_state(aid))
+
+    def cmd_retry(self, arg: str, actor: Actor) -> Reply:
+        tok = arg.strip().lstrip("#")
+        if not tok.isdigit():
+            blocked = [i for i in self.approvals.list("approved", limit=50) if i.get("exec_status") == "blocked"]
+            if not blocked:
+                return Reply("Aucune exécution bloquée. Usage : /retry <id>")
+            return Reply("Exécutions bloquées : " + ", ".join(
+                f"#{i['id']} ({truncate((i.get('result') or {}).get('reason', ''), 120)})" for i in blocked)
+                + "\nUsage : /retry <id>")
+        aid = int(tok)
+        r = self.approvals.retry(aid, actor)
+        item = self.approvals.get(aid) or {}
+        return Reply(f"🔁 Reprise de #{aid} : {EXEC_FR.get(item.get('exec_status'), item.get('exec_status'))}"
+                     f" — {r.get('reason', '')}".rstrip(" —") + self._mission_state(aid))
+
+    def cmd_testapproval(self, arg: str, actor: Actor) -> Reply:
+        if actor.kind != "owner":
+            raise PermissionDenied("propriétaire uniquement")
+        mid, aid = self.manager.start_approval_selftest(actor, truncate(arg.strip(), 40, ""))
+        return Reply(f"🧪 Test contrôlé : mission {mid}, demande #{aid} (action interne sans effet).\n"
+                     "Utilisez les boutons de la notification (approuver ou rejeter), puis /show " + mid,
+                     mission_id=mid)
+
+    def cmd_lab(self, arg: str, actor: Actor) -> Reply:
+        lab = getattr(self.manager, "lab", None)
+        if lab is None or not lab.machines:
+            return Reply("Aucune VM déclarée (config/lab.yaml).")
+        from .lab import STATE_FR
+        icons = {"up": "🟢", "down": "🔴", "unknown": "⚪"}
+        states = lab.status_all(fresh=True)
+        lines = ["VM du laboratoire (sonde TCP en lecture seule, aucune VM n'est démarrée) :"]
+        lines += [f"{icons.get(s['state'], '•')} {s['name']} — {STATE_FR.get(s['state'], s['state'])} · {s['detail']}"
+                  for s in states.values()]
+        if any(s["state"] != "up" for s in states.values()):
+            lines.append("Les missions et actions qui en dépendent ne seront ni exécutées ni validées en réel.")
+        return Reply("\n".join(lines))
+
+    def cmd_rerun(self, arg: str, actor: Actor) -> Reply:
+        if actor.kind != "owner":
+            raise PermissionDenied("propriétaire uniquement")
+        tokens = arg.split()
+        mid = next((t for t in tokens if re.fullmatch(r"M[0-9a-f]{12}", t)), "")
+        m = self.manager.get_mission(mid) if mid else None
+        if not m:
+            return Reply("Usage : /rerun <mission> [analyse] — relance la même demande quand l'environnement est disponible.")
+        env = self.manager.assess_environment(m["request"]) or {}
+        if env.get("dependencies") and not env.get("available") and "analyse" not in tokens:
+            from .lab import LabMonitor
+            return Reply(f"⏸ Relance de {mid} différée : {LabMonitor.describe(env)}.\n"
+                         "Aucune VM n'est démarrée automatiquement. Démarrez-les puis /lab et /rerun "
+                         f"{mid} ; ou /rerun {mid} analyse pour une analyse théorique sans validation réelle.")
+        plan = m.get("plan") or {}
+        kw = dict(mode=m.get("mode") if m.get("mode") != "auto" else None,
+                  agent_ids=plan.get("explicit_agents"), local_only=bool(m["local_only"]))
+        if self.background:
+            new = self.manager.start_mission(m["request"], actor, **kw)
+        else:
+            new = self.manager.create_mission(m["request"], actor, **kw)
+            self.manager.run_mission(new)
+        self.audit.record(actor.label, "mission.rerun", {"from": mid, "mission_id": new,
+                                                         "environment": env.get("states")})
+        return Reply(f"▶ Mission {new} relancée depuis {mid}.", mission_id=new)
 
     # -- arrêt d'urgence ------------------------------------------------------------------------
     def cmd_killswitch(self, arg: str, actor: Actor) -> Reply:

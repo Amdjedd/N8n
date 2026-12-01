@@ -7,6 +7,7 @@ en Python (même API, performances moindres).
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -28,11 +29,13 @@ from sqlalchemy import (
     event,
     text,
 )
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.types import TypeDecorator
 
 EMBEDDING_DIM = 768
+log = logging.getLogger("aiorg.db")
 
 
 def utcnow() -> datetime:
@@ -179,6 +182,12 @@ approvals = Table(
     Column("decided_at", UTCDateTime, nullable=True),
     Column("decided_by", String(64), nullable=True),
     Column("result", JSON, nullable=True),
+    # Cycle d'exécution (v0.4.0) : empreinte de l'action présentée et état d'exécution idempotent.
+    Column("action_hash", String(64), nullable=True),
+    Column("exec_status", String(16), nullable=True, index=True),
+    Column("exec_attempts", Integer, nullable=False, default=0),
+    Column("exec_started_at", UTCDateTime, nullable=True),
+    Column("exec_finished_at", UTCDateTime, nullable=True),
 )
 
 usage = Table(
@@ -270,11 +279,30 @@ class Database:
             if self.is_postgres:
                 conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             metadata.create_all(conn)
+            self._add_missing_columns(conn)
             if self.is_postgres:
                 conn.execute(text(
                     "CREATE INDEX IF NOT EXISTS ix_memories_embedding_hnsw "
                     "ON memories USING hnsw (embedding vector_cosine_ops)"
                 ))
+
+    @staticmethod
+    def _add_missing_columns(conn) -> None:
+        """Migration additive : ajoute les colonnes nullables/par défaut absentes d'une base existante
+        (create_all ne modifie pas une table existante). Jamais de suppression ni de réécriture."""
+        insp = sa_inspect(conn)
+        for table in metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            present = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in present:
+                    continue
+                ddl = f"ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(dialect=conn.dialect)}"
+                if not col.nullable and col.default is not None and not callable(col.default.arg):
+                    ddl += f" NOT NULL DEFAULT {col.default.arg!r}"
+                conn.execute(text(ddl))
+                log.info("migration : colonne %s.%s ajoutée", table.name, col.name)
 
     def ping(self) -> bool:
         try:

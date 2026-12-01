@@ -145,7 +145,10 @@ l'orchestrateur et n8n (`infrastructure/database/init/01-init.sh`).
 - **Telegram** : long polling sortant (aucun port entrant) ; mode webhook HTTPS
   optionnel (Cloudflare Tunnel, secret `X-Telegram-Bot-Api-Secret-Token`).
 - **API REST** (`127.0.0.1:8800`, Bearer) : missions, agents, approbations,
-  arrêt d'urgence, usage, audit, `/notify`, `/command`.
+  arrêt d'urgence, usage, audit, `/notify`, `/command`, `/lab`, `/approvals/{id}/retry`.
+- **Cycle d'approbation** (v0.4.0) : décision → exécution idempotente → statut de mission dérivé
+  et réconcilié par le Manager (y compris au redémarrage) ; empreinte de l'action présentée ;
+  disponibilité des VM du lab vérifiée avant exécution — [documentation/APPROVALS.md](documentation/APPROVALS.md).
 - **MCP** (stdio) : `python -m aiorg mcp` — état, agents, missions ; **sans** outil
   d'approbation.
 - **CLI** : `python -m aiorg …`.

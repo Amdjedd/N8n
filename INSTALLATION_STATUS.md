@@ -1,6 +1,6 @@
 # État d'installation et d'avancement
 
-Dernière mise à jour : 2026-12-01 (v0.3.2 : référentiel renseigné, garde-fous exclusivité et dérive) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
+Dernière mise à jour : 2026-12-01 (v0.4.0 : cycle d'approbation durable, disponibilité du laboratoire) · Branche : `claude/ai-agent-infrastructure-f4k8j8`
 Dépôt : `https://github.com/Amdjedd/N8n`
 
 ## Synthèse
@@ -24,6 +24,8 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 | Persistance (restart, recréation, nouvelle image, arrêt du démon Docker) | ✅ | ✅ aucune perte (agents, missions, messages, mémoires, workflows n8n) | ✅ y compris redémarrage de Windows |
 | Identité Git | ✅ | ✅ 5 commits réattribués à Amdjedd (noreply), vérifié sur GitHub | — |
 | Vérification indépendante (v0.3.0) | ✅ | ✅ 33 tests (mock) | ⚠ opérationnelle sur 10 missions réelles ; mission piégée : sans référentiel 2 justes / 6, avec référentiel 1 juste, 1 partielle, 1 fausse (avant garde-fous v0.3.2) — voir ci-dessous |
+| Cycle d'approbation (v0.4.0) | ✅ | ✅ 26 tests (simulation) + migration PostgreSQL | ✅ migration de production, #4 et M7d7bce9b0f97 débloquées, approbation et refus réels depuis Telegram après redémarrage |
+| Détection des VM du lab (v0.4.0) | ✅ | ✅ simulation (VM éteintes, multiples, reprise) | ⚠ adresses non renseignées : Wazuh, OPNsense, Kali « inconnues » ⇒ indisponibles ; VM éteintes, aucune sonde réelle |
 | Console du workflow global (v0.3.0) | ✅ | ✅ 7 tests + instance de test visualisée | ✅ API, statuts réels et trace réelle (36 événements, 0 incohérence) ; ⚠ page vue en production par le propriétaire uniquement |
 
 ## Validé dans l'environnement cloud (Linux, Docker 29)
@@ -48,6 +50,8 @@ Dépôt : `https://github.com/Amdjedd/N8n`
 - Console graphique : affichage en production non vu par Claude (jeton de production réservé au
   propriétaire) ; état d'activation des workflows n8n non lisible (API n8n non configurée).
 - PSScriptAnalyzer.
+- Intégrations Wazuh, OPNsense, Kali : **non validées en réel** (VM éteintes le 2026-12-01).
+- Redémarrage de Windows pendant une exécution d'action (couvert par simulation uniquement).
 
 ## Installation HP
 
@@ -83,6 +87,29 @@ Modèles : `qwen3:8b`, `qwen3:30b-a3b`, `nomic-embed-text` (mesures : `documenta
 | 14 | Synchronisation GitHub | ✅ | `sync.ps1 push` de 6 commits réels, identité Amdjedd |
 | — | Claude | ⏸ | non configuré (décision du propriétaire, à faire plus tard) |
 | — | Vérification indépendante | ✅ | v0.3.0 : intégrée au cycle du Manager, validée sur missions réelles (section suivante) |
+
+### Évolution v0.4.0 — cycle d'approbation durable, disponibilité du laboratoire (2026-12-01)
+
+Cause du blocage `awaiting_approval` : statut de mission calculé une seule fois en fin d'analyse,
+service d'approbation sans lien avec le Manager (détails : `documentation/APPROVALS.md`).
+Sauvegarde préalable `aiorg-20261201-094859-pre-approval-lifecycle.zip` (vérifiée).
+
+| Vérification | Niveau | Résultat |
+|---|---|---|
+| Suite complète (SQLite) | simulation | 169 réussis, 3 ignorés (PostgreSQL) |
+| Suite complète (PostgreSQL 17 + pgvector jetable) | simulation | 171 réussis, 0 ignoré (dont migration d'un schéma v0.3 avec données) |
+| Migration de la base de production | réel | 5 colonnes ajoutées ; #3, #4 ⇒ `simulated` ; M7d7bce9b0f97 `awaiting_approval → completed` |
+| Approbation #5 depuis Telegram (`/testapproval`, action sans effet) | réel | `awaiting_approval → approved → executing → completed`, `decided_by owner:tg:…`, empreinte vérifiée, exécuteur jamais appelé |
+| Refus #6 depuis Telegram | réel | `awaiting_approval → rejected`, `action.not_executed` |
+| Redémarrage de l'orchestrateur avec #5, #6 en attente | réel | conservées (`service.recovered` pending [5, 6]), boutons émis avant le redémarrage acceptés |
+| Offset Telegram persisté, file d'envoi vide | réel | oui / 0 |
+| Chaîne d'audit | réel | intègre (174 entrées) |
+| Services | réel | orchestrator, postgres, n8n healthy ; exécuteur `dryrun` |
+| VM Wazuh, OPNsense, Kali | — | éteintes (propriétaire) ; adresses non renseignées ⇒ « inconnu » ; aucune sonde, aucun démarrage |
+
+Non testé en réel : exécution via n8n (`AIORG_EXECUTOR=n8n`) et compte rendu signé ; redémarrage de
+Windows pendant une exécution ; sondes de VM réelles. Doublon d'approbation et décision tardive :
+validés par simulation uniquement.
 
 ### Évolution v0.3.2 — référentiel renseigné, garde-fous exclusivité et dérive (2026-12-01)
 

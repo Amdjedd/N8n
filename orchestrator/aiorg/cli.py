@@ -84,6 +84,19 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 log.exception("maintenance")
             time.sleep(60)
 
+    # Reprise après redémarrage (Docker, Windows) : décisions enregistrées, exécutions, statuts de mission.
+    try:
+        rec = c.manager.recover()
+        log.info("reprise au démarrage : %s", rec)
+        bot = getattr(app.state, "telegram_bot", None)
+        notable = {k: rec.get(k) for k in ("missions_interrupted", "resumed", "interrupted", "pending", "expired")
+                   if rec.get(k)}
+        if bot and notable:
+            bot.notify("♻ Service redémarré — reprise : "
+                       + " · ".join(f"{k} : {v}" for k, v in notable.items())
+                       + "\nÉtat : /status · approbations : /pending")
+    except Exception:  # noqa: BLE001
+        log.exception("reprise au démarrage incomplète")
     threading.Thread(target=housekeeping, name="housekeeping", daemon=True).start()
     c.audit.record("system", "service.started", {"llm_mode": settings.llm_mode, "executor": settings.executor})
     uvicorn.run(app, host=settings.host, port=settings.port, log_level=settings.log_level.lower())
